@@ -1,5 +1,10 @@
 # Changelog
 
+## 26.8.1
+
+- Declare the Moment type package directly so automated source review can resolve Obsidian's date API safely.
+- Enforce unsafe TypeScript ESLint rules locally to catch unresolved and `any`-typed values before release.
+
 ## 26.8.0
 
 - Move the recovered Daily Flow plugin into a standalone project.

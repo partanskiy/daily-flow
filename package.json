@@ -1,6 +1,6 @@
 {
   "name": "daily-flow",
-  "version": "26.8.0",
+  "version": "26.8.1",
   "description": "Move daily tasks between notes and a backlog, and materialize scheduled routines.",
   "main": "main.js",
   "type": "module",
@@ -29,6 +29,7 @@
     "eslint-plugin-obsidianmd": "^0.4.0",
     "globals": "^17.6.0",
     "jiti": "^2.6.1",
+    "moment": "2.29.4",
     "obsidian": "latest",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.59.1",

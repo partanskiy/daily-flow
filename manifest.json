@@ -1,7 +1,7 @@
 {
   "id": "daily-flow",
   "name": "Daily Flow",
-  "version": "26.8.0",
+  "version": "26.8.1",
   "minAppVersion": "1.5.0",
   "description": "Move daily tasks between notes and a backlog, and materialize scheduled routines.",
   "author": "Ilya Partanskiy",
