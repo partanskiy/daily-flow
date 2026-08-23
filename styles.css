@@ -1,0 +1,24 @@
+.daily-flow-choice {
+  align-items: flex-start;
+  display: flex;
+  gap: var(--size-4-2);
+  margin: var(--size-4-2) 0;
+}
+
+.daily-flow-choice input {
+  margin-top: 0.2em;
+}
+
+.daily-flow-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--size-4-4);
+}
+
+.daily-flow-enabled .task-list-item[data-task=">"] {
+  color: var(--text-muted);
+}
+
+.daily-flow-enabled .task-list-item[data-task=">"] > .task-list-item-checkbox {
+  pointer-events: none;
+}
