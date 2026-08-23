@@ -5,10 +5,8 @@ import {
   Notice,
   Plugin,
   TFile,
-  moment,
   normalizePath,
 } from "obsidian";
-import type { Moment } from "moment";
 
 import {
   activeBlock,
@@ -21,6 +19,7 @@ import {
   resolveSelections,
   taskIdentity,
 } from "./markdown";
+import { CalendarDate } from "./calendar-date";
 import { DEFAULT_SETTINGS, sanitizeSettings } from "./settings-model";
 import type { DailyFlowSettings } from "./settings-model";
 import { DailyFlowSettingTab } from "./settings";
@@ -132,7 +131,7 @@ export default class DailyFlowPlugin extends Plugin {
 
     this.registerEvent(this.app.workspace.on("file-open", (file) => {
       const date = this.parseDailyDate(file);
-      if (!date || date.format("YYYY-MM-DD") !== moment().format("YYYY-MM-DD")) return;
+      if (!date || date.formatIso() !== CalendarDate.today().formatIso()) return;
       window.setTimeout(() => {
         const view = this.getDailyView();
         const editor = view && view.file?.path === file?.path
@@ -146,7 +145,7 @@ export default class DailyFlowPlugin extends Plugin {
       const view = this.getDailyView();
       if (!view) return;
       const date = this.parseDailyDate(view.file);
-      if (date?.format("YYYY-MM-DD") === moment().format("YYYY-MM-DD")) {
+      if (date?.formatIso() === CalendarDate.today().formatIso()) {
         void this.materializeRoutines(view.file, false, this.editorFor(view));
       }
     });
@@ -216,18 +215,17 @@ export default class DailyFlowPlugin extends Plugin {
     if (view.file) await this.app.vault.process(view.file, transform);
   }
 
-  private parseDailyDate(file: TFile | null): Moment | null {
+  private parseDailyDate(file: TFile | null): CalendarDate | null {
     const folder = normalizePath(this.settings.dailyFolder);
     if (!(file instanceof TFile) || !file.path.startsWith(`${folder}/`)) return null;
     const match = file.basename.match(/^(\d{4})\.(\d{2})\.(\d{2})(?:\s|$)/);
     if (!match) return null;
-    const value = moment(`${match[1]}-${match[2]}-${match[3]}`, "YYYY-MM-DD", true);
-    return value.isValid() ? value.startOf("day") : null;
+    return CalendarDate.parseIso(`${match[1]}-${match[2]}-${match[3]}`);
   }
 
-  private dailyPath(date: Moment): string {
-    const weekday = this.settings.weekdayLabels[date.day()] ?? date.format("ddd");
-    const filename = `${date.format("YYYY.MM.DD")} ${weekday}.md`;
+  private dailyPath(date: CalendarDate): string {
+    const weekday = this.settings.weekdayLabels[date.weekdayIndex()] ?? date.weekdayLabel();
+    const filename = `${date.formatFilename()} ${weekday}.md`;
     return normalizePath(`${this.settings.dailyFolder}/${filename}`);
   }
 
@@ -252,7 +250,7 @@ export default class DailyFlowPlugin extends Plugin {
     }
   }
 
-  private async ensureDailyFile(date: Moment): Promise<TFile> {
+  private async ensureDailyFile(date: CalendarDate): Promise<TFile> {
     const path = this.dailyPath(date);
     const existing = this.app.vault.getAbstractFileByPath(path);
     if (existing instanceof TFile) return existing;
@@ -331,7 +329,7 @@ export default class DailyFlowPlugin extends Plugin {
 
       const sourceDate = this.parseDailyDate(view.file);
       if (!sourceDate) return;
-      const targetDate = sourceDate.clone().add(1, "day");
+      const targetDate = sourceDate.addDays(1);
       const targetFile = await this.ensureDailyFile(targetDate);
       const blocks: TaskBlock[] = rows.map((row) => ({
         group: row.group,
@@ -352,7 +350,7 @@ export default class DailyFlowPlugin extends Plugin {
           this.settings.groups,
         ),
       );
-      new Notice(`Перенесено на ${targetDate.format("DD.MM")}: ${rows.length}`);
+      new Notice(`Перенесено на ${targetDate.formatShort()}: ${rows.length}`);
     } catch (error) {
       console.error("Daily Flow: move to tomorrow failed", error);
       new Notice(`Не удалось перенести: ${errorMessage(error)}`);
@@ -490,29 +488,27 @@ export default class DailyFlowPlugin extends Plugin {
       || taskIdentity(row.text) === taskIdentity(rule.text);
   }
 
-  private async afterCompletionDue(rule: RoutineRule, targetDate: Moment): Promise<boolean> {
+  private async afterCompletionDue(rule: RoutineRule, targetDate: CalendarDate): Promise<boolean> {
     const files = this.app.vault.getMarkdownFiles()
       .filter((file) => {
         const date = this.parseDailyDate(file);
-        return date ? !date.isAfter(targetDate, "day") : false;
+        return date ? !date.isAfter(targetDate) : false;
       });
     const contents = await Promise.all(files.map(async (file) => ({
       date: this.parseDailyDate(file),
       markdown: await this.app.vault.cachedRead(file),
     })));
 
-    let latestCompletion: Moment | null = null;
-    const openDates: Moment[] = [];
+    let latestCompletion: CalendarDate | null = null;
+    const openDates: CalendarDate[] = [];
     for (const { date, markdown } of contents) {
       if (!date) continue;
       for (const row of parseCalloutTasks(markdown, this.settings.groups)) {
         if (!this.routineMatches(row, rule)) continue;
         if (row.status.toLocaleLowerCase() === "x") {
           const explicit = row.text.match(/✅\s*(\d{4}-\d{2}-\d{2})/)?.[1];
-          const completion = explicit
-            ? moment(explicit, "YYYY-MM-DD", true).startOf("day")
-            : date;
-          if (completion.isValid() && (
+          const completion = explicit ? CalendarDate.parseIso(explicit) : date;
+          if (completion && (
             !latestCompletion || completion.isAfter(latestCompletion)
           )) {
             latestCompletion = completion;
@@ -524,34 +520,32 @@ export default class DailyFlowPlugin extends Plugin {
     }
 
     const first = rule.schedule.first;
-    let due = latestCompletion
-      ? latestCompletion.clone()
-      : moment(first, "YYYY-MM-DD", true).startOf("day");
-    if (!due.isValid()) return false;
+    let due = latestCompletion ?? (first ? CalendarDate.parseIso(first) : null);
+    if (!due) return false;
     if (latestCompletion) {
-      if (typeof rule.schedule.days === "number") due = due.add(rule.schedule.days, "days");
-      if (typeof rule.schedule.years === "number") due = due.add(rule.schedule.years, "years");
+      if (typeof rule.schedule.days === "number") due = due.addDays(rule.schedule.days);
+      if (typeof rule.schedule.years === "number") due = due.addYears(rule.schedule.years);
     }
-    if (targetDate.isBefore(due, "day")) return false;
+    if (targetDate.isBefore(due)) return false;
 
     return !openDates.some((date) => (
-      !date.isBefore(due, "day") && !date.isAfter(targetDate, "day")
+      !date.isBefore(due) && !date.isAfter(targetDate)
     ));
   }
 
-  private async routineDue(rule: RoutineRule, targetDate: Moment): Promise<boolean> {
+  private async routineDue(rule: RoutineRule, targetDate: CalendarDate): Promise<boolean> {
     const { schedule } = rule;
     if (schedule.from) {
-      const from = moment(schedule.from, "YYYY-MM-DD", true).startOf("day");
-      if (from.isValid() && targetDate.isBefore(from, "day")) return false;
+      const from = CalendarDate.parseIso(schedule.from);
+      if (from && targetDate.isBefore(from)) return false;
     }
     if (schedule.type === "weekdays") {
-      return Array.isArray(schedule.days) && schedule.days.includes(targetDate.day());
+      return Array.isArray(schedule.days) && schedule.days.includes(targetDate.weekdayIndex());
     }
     if (schedule.type === "months") {
       return Array.isArray(schedule.months)
-        && schedule.months.includes(targetDate.month() + 1)
-        && targetDate.date() === schedule.day;
+        && schedule.months.includes(targetDate.monthNumber())
+        && targetDate.dayOfMonth() === schedule.day;
     }
     return this.afterCompletionDue(rule, targetDate);
   }
@@ -560,7 +554,7 @@ export default class DailyFlowPlugin extends Plugin {
     file: TFile | null,
     notify: boolean,
     editor: Editor | null = null,
-    explicitDate: Moment | null = null,
+    explicitDate: CalendarDate | null = null,
   ): Promise<void> {
     try {
       const targetDate = explicitDate ?? this.parseDailyDate(file);

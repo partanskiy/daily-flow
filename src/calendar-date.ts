@@ -1,0 +1,104 @@
+const pad2 = (value: number): string => String(value).padStart(2, "0");
+
+const isLeapYear = (year: number): boolean => (
+  year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+);
+
+const daysInMonth = (year: number, month: number): number => {
+  if (month === 2) return isLeapYear(year) ? 29 : 28;
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
+};
+
+/** An immutable local calendar date with no time or timezone component. */
+export class CalendarDate {
+  private constructor(
+    private readonly year: number,
+    private readonly month: number,
+    private readonly day: number,
+  ) {}
+
+  static today(now: Date = new Date()): CalendarDate {
+    return new CalendarDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  }
+
+  static parseIso(value: string): CalendarDate | null {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    if (year < 1 || month < 1 || month > 12) return null;
+    if (day < 1 || day > daysInMonth(year, month)) return null;
+    return new CalendarDate(year, month, day);
+  }
+
+  formatIso(): string {
+    return `${String(this.year).padStart(4, "0")}-${pad2(this.month)}-${pad2(this.day)}`;
+  }
+
+  formatFilename(): string {
+    return `${String(this.year).padStart(4, "0")}.${pad2(this.month)}.${pad2(this.day)}`;
+  }
+
+  formatShort(): string {
+    return `${pad2(this.day)}.${pad2(this.month)}`;
+  }
+
+  weekdayIndex(): number {
+    return this.toUtcDate().getUTCDay();
+  }
+
+  weekdayLabel(): string {
+    return new Intl.DateTimeFormat(undefined, {
+      weekday: "short",
+      timeZone: "UTC",
+    }).format(this.toUtcDate());
+  }
+
+  monthNumber(): number {
+    return this.month;
+  }
+
+  dayOfMonth(): number {
+    return this.day;
+  }
+
+  addDays(amount: number): CalendarDate {
+    const value = this.toUtcDate();
+    value.setUTCDate(value.getUTCDate() + amount);
+    return CalendarDate.fromUtcDate(value);
+  }
+
+  addYears(amount: number): CalendarDate {
+    const year = this.year + amount;
+    const day = Math.min(this.day, daysInMonth(year, this.month));
+    return new CalendarDate(year, this.month, day);
+  }
+
+  isBefore(other: CalendarDate): boolean {
+    return this.sortKey() < other.sortKey();
+  }
+
+  isAfter(other: CalendarDate): boolean {
+    return this.sortKey() > other.sortKey();
+  }
+
+  private sortKey(): number {
+    return this.year * 10_000 + this.month * 100 + this.day;
+  }
+
+  private toUtcDate(): Date {
+    const value = new Date(0);
+    value.setUTCHours(0, 0, 0, 0);
+    value.setUTCFullYear(this.year, this.month - 1, this.day);
+    return value;
+  }
+
+  private static fromUtcDate(value: Date): CalendarDate {
+    return new CalendarDate(
+      value.getUTCFullYear(),
+      value.getUTCMonth() + 1,
+      value.getUTCDate(),
+    );
+  }
+}

@@ -1,5 +1,10 @@
 # Changelog
 
+## 26.8.2
+
+- Replace Moment types with a small immutable calendar-date implementation so source review does not depend on scanner-installed type packages.
+- Add coverage for date validation, formatting, comparison, day arithmetic, and leap-year handling.
+
 ## 26.8.1
 
 - Declare the Moment type package directly so automated source review can resolve Obsidian's date API safely.
