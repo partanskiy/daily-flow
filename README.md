@@ -119,7 +119,7 @@ npm run check
 npm run build
 ```
 
-`npm run build` creates the production `main.js` release artifact. Releases are tagged with the exact semantic version from `manifest.json`, without a `v` prefix.
+`npm run build` creates the production `main.js` release artifact. Public releases use the SemVer-compatible calendar format `YY.M.PATCH`, where the patch counter starts at `0` each month. Months `1` through `9` are not zero-padded because SemVer forbids leading zeroes. Releases are tagged with the exact version from `manifest.json`, without a `v` prefix.
 
 ## Privacy
 
