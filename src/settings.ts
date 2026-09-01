@@ -11,6 +11,7 @@ import type { DailyFlowSettings } from "./settings-model";
 export interface DailyFlowSettingsHost extends Plugin {
   settings: DailyFlowSettings;
   updateSettings(patch: Partial<DailyFlowSettings>): Promise<void>;
+  openRoutineManager(): void;
 }
 
 const parseList = (value: string): string[] => value
@@ -60,7 +61,7 @@ export class DailyFlowSettingTab extends PluginSettingTab {
       },
       {
         name: "Файл рутин",
-        desc: "Путь к заметке, содержащей правила рутин в блоке кода.",
+        desc: "Путь к заметке с правилами рутин. Для изменений используй визуальный редактор.",
         control: {
           type: "text",
           key: "routinesPath",
@@ -157,13 +158,17 @@ export class DailyFlowSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Файл рутин")
-      .setDesc("Путь к заметке, содержащей правила рутин в блоке кода.")
+      .setDesc("Путь к заметке с правилами. Используй визуальный редактор, а JSON оставь для сложных ручных правок.")
       .addText((text) => text
         .setPlaceholder("Рутины.md")
         .setValue(this.host.settings.routinesPath)
         .onChange(async (value) => {
           await this.host.updateSettings({ routinesPath: value });
-        }));
+        }))
+      .addButton((button) => button
+        .setButtonText("Управлять")
+        .setCta()
+        .onClick(() => this.host.openRoutineManager()));
 
     new Setting(containerEl)
       .setName("Группы задач")

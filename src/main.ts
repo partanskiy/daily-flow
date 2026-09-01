@@ -10,7 +10,6 @@ import {
 
 import {
   activeBlock,
-  canonicalGroup,
   displayTaskText,
   insertBlocks,
   markForwarded,
@@ -20,18 +19,20 @@ import {
   taskIdentity,
 } from "./markdown";
 import { CalendarDate } from "./calendar-date";
+import {
+  nextAfterCompletionDate,
+  routineScheduleMatchesDate,
+} from "./routine-schedule";
+import { parseRoutinesMarkdown, routinesMarkdown } from "./routines-file";
+import { RoutineManagerModal } from "./routine-modal";
 import { DEFAULT_SETTINGS, sanitizeSettings } from "./settings-model";
 import type { DailyFlowSettings } from "./settings-model";
 import { DailyFlowSettingTab } from "./settings";
-import type { RoutineRule, RoutineSchedule, TaskBlock, TaskRow } from "./types";
+import type { RoutineRule, TaskBlock, TaskRow } from "./types";
 
 const errorMessage = (error: unknown): string => error instanceof Error
   ? error.message
   : String(error);
-
-const isRecord = (value: unknown): value is Record<string, unknown> => (
-  typeof value === "object" && value !== null
-);
 
 class TaskPickerModal extends Modal {
   constructor(
@@ -119,6 +120,11 @@ export default class DailyFlowPlugin extends Plugin {
       "Добавить положенные рутины в эту ежедневку",
       (view) => this.materializeRoutines(view.file, true, this.editorFor(view)),
     );
+    this.addCommand({
+      id: "manage-routines",
+      name: "Управлять рутинами",
+      callback: () => this.openRoutineManager(),
+    });
 
     this.addRibbonIcon("list-checks", "Взять задачи из бэклога", () => {
       const view = this.getDailyView();
@@ -158,6 +164,48 @@ export default class DailyFlowPlugin extends Plugin {
 
   async onExternalSettingsChange(): Promise<void> {
     await this.loadSettings();
+  }
+
+  openRoutineManager(): void {
+    new RoutineManagerModal(this.app, this).open();
+  }
+
+  async loadRoutineRulesForEditor(): Promise<RoutineRule[]> {
+    const path = normalizePath(this.settings.routinesPath);
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!file) return [];
+    if (!(file instanceof TFile)) throw new Error(`Путь занят не файлом: ${path}`);
+    const parsed = parseRoutinesMarkdown(
+      await this.app.vault.cachedRead(file),
+      this.settings.groups,
+    );
+    if (parsed.errors.length) throw new Error(parsed.errors.join(" "));
+    return parsed.rules;
+  }
+
+  async saveRoutineRulesFromEditor(rules: readonly RoutineRule[]): Promise<void> {
+    const path = normalizePath(this.settings.routinesPath);
+    const existing = this.app.vault.getAbstractFileByPath(path);
+    if (existing && !(existing instanceof TFile)) {
+      throw new Error(`Путь занят не файлом: ${path}`);
+    }
+    if (existing instanceof TFile) {
+      await this.app.vault.process(existing, (markdown) => routinesMarkdown(markdown, rules));
+      return;
+    }
+    await this.ensureParentFolder(path);
+    await this.app.vault.create(path, routinesMarkdown("", rules));
+  }
+
+  async openRoutinesNote(): Promise<void> {
+    const path = normalizePath(this.settings.routinesPath);
+    let file = this.app.vault.getAbstractFileByPath(path);
+    if (!file) {
+      await this.saveRoutineRulesFromEditor([]);
+      file = this.app.vault.getAbstractFileByPath(path);
+    }
+    if (!(file instanceof TFile)) throw new Error(`Не удалось открыть ${path}`);
+    await this.app.workspace.getLeaf(false).openFile(file);
   }
 
   private async loadSettings(): Promise<void> {
@@ -454,33 +502,16 @@ export default class DailyFlowPlugin extends Plugin {
     }
   }
 
-  private parseRoutineRule(value: unknown): RoutineRule | null {
-    if (!isRecord(value) || !isRecord(value.schedule)) return null;
-    const id = typeof value.id === "string" ? value.id.trim() : "";
-    const text = typeof value.text === "string" ? value.text.trim() : "";
-    const group = canonicalGroup(this.settings.groups, value.group);
-    const type = value.schedule.type;
-    if (!id || !text || !group) return null;
-    if (type !== "weekdays" && type !== "months" && type !== "after-completion") {
-      return null;
-    }
-    const schedule = value.schedule as unknown as RoutineSchedule;
-    if (type === "after-completion" && typeof schedule.first !== "string") return null;
-    return { id, text, group, schedule };
-  }
-
   private async readRoutineRules(): Promise<RoutineRule[]> {
     const path = normalizePath(this.settings.routinesPath);
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return [];
     const markdown = await this.app.vault.cachedRead(file);
-    const block = markdown.match(/```json\s*([\s\S]*?)```/i);
-    if (!block?.[1]) return [];
-    const parsed: unknown = JSON.parse(block[1]);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map((rule) => this.parseRoutineRule(rule))
-      .filter((rule): rule is RoutineRule => rule !== null);
+    const parsed = parseRoutinesMarkdown(markdown, this.settings.groups);
+    if (parsed.errors.length) {
+      console.warn("Daily Flow: some routines could not be read", parsed.errors);
+    }
+    return parsed.rules;
   }
 
   private routineMatches(row: TaskRow, rule: RoutineRule): boolean {
@@ -489,6 +520,8 @@ export default class DailyFlowPlugin extends Plugin {
   }
 
   private async afterCompletionDue(rule: RoutineRule, targetDate: CalendarDate): Promise<boolean> {
+    const { schedule } = rule;
+    if (schedule.type !== "after-completion") return false;
     const files = this.app.vault.getMarkdownFiles()
       .filter((file) => {
         const date = this.parseDailyDate(file);
@@ -508,7 +541,7 @@ export default class DailyFlowPlugin extends Plugin {
         if (row.status.toLocaleLowerCase() === "x") {
           const explicit = row.text.match(/✅\s*(\d{4}-\d{2}-\d{2})/)?.[1];
           const completion = explicit ? CalendarDate.parseIso(explicit) : date;
-          if (completion && (
+          if (completion && !completion.isAfter(targetDate) && (
             !latestCompletion || completion.isAfter(latestCompletion)
           )) {
             latestCompletion = completion;
@@ -519,13 +552,8 @@ export default class DailyFlowPlugin extends Plugin {
       }
     }
 
-    const first = rule.schedule.first;
-    let due = latestCompletion ?? (first ? CalendarDate.parseIso(first) : null);
+    const due = nextAfterCompletionDate(schedule, latestCompletion);
     if (!due) return false;
-    if (latestCompletion) {
-      if (typeof rule.schedule.days === "number") due = due.addDays(rule.schedule.days);
-      if (typeof rule.schedule.years === "number") due = due.addYears(rule.schedule.years);
-    }
     if (targetDate.isBefore(due)) return false;
 
     return !openDates.some((date) => (
@@ -535,19 +563,11 @@ export default class DailyFlowPlugin extends Plugin {
 
   private async routineDue(rule: RoutineRule, targetDate: CalendarDate): Promise<boolean> {
     const { schedule } = rule;
-    if (schedule.from) {
-      const from = CalendarDate.parseIso(schedule.from);
-      if (from && targetDate.isBefore(from)) return false;
+    if (!rule.enabled) return false;
+    if (schedule.type === "after-completion") {
+      return this.afterCompletionDue(rule, targetDate);
     }
-    if (schedule.type === "weekdays") {
-      return Array.isArray(schedule.days) && schedule.days.includes(targetDate.weekdayIndex());
-    }
-    if (schedule.type === "months") {
-      return Array.isArray(schedule.months)
-        && schedule.months.includes(targetDate.monthNumber())
-        && targetDate.dayOfMonth() === schedule.day;
-    }
-    return this.afterCompletionDue(rule, targetDate);
+    return routineScheduleMatchesDate(schedule, targetDate);
   }
 
   private async materializeRoutines(

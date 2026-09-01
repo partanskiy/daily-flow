@@ -35,6 +35,22 @@ describe("CalendarDate", () => {
     expect(date?.addYears(4).formatIso()).toBe("2028-02-29");
   });
 
+  it("adds months and clamps dates that do not exist", () => {
+    const date = CalendarDate.parseIso("2026-01-31");
+
+    expect(date?.addMonths(1).formatIso()).toBe("2026-02-28");
+    expect(date?.addMonths(13).formatIso()).toBe("2027-02-28");
+  });
+
+  it("measures calendar day and month distances", () => {
+    const start = CalendarDate.parseIso("2026-01-31");
+    const end = CalendarDate.parseIso("2026-03-02");
+
+    expect(start && end && start.daysUntil(end)).toBe(30);
+    expect(start && end && start.monthsUntil(end)).toBe(2);
+    expect(end?.startOfWeek().formatIso()).toBe("2026-03-02");
+  });
+
   it("compares calendar dates", () => {
     const earlier = CalendarDate.parseIso("2026-08-22");
     const later = CalendarDate.parseIso("2026-08-23");

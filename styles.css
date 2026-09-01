@@ -22,3 +22,193 @@
 .daily-flow-enabled .task-list-item[data-task=">"] > .task-list-item-checkbox {
   pointer-events: none;
 }
+
+.daily-flow-routines-modal {
+  max-width: 780px;
+  width: min(780px, calc(100vw - 32px));
+}
+
+.daily-flow-routine-header,
+.daily-flow-routine-editor-heading,
+.daily-flow-routine-card-heading,
+.daily-flow-routine-inline,
+.daily-flow-routine-date-row,
+.daily-flow-routine-ordinal,
+.daily-flow-routine-card-actions,
+.daily-flow-routine-footer {
+  align-items: center;
+  display: flex;
+  gap: var(--size-4-2);
+}
+
+.daily-flow-routine-header {
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.daily-flow-routine-header h2,
+.daily-flow-routine-editor-heading h2 {
+  margin: 0;
+}
+
+.daily-flow-routine-muted,
+.daily-flow-routine-hint {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.daily-flow-routine-list {
+  display: grid;
+  gap: var(--size-4-3);
+  margin-top: var(--size-4-4);
+}
+
+.daily-flow-routine-card,
+.daily-flow-routine-section,
+.daily-flow-routine-preview,
+.daily-flow-routine-empty,
+.daily-flow-routine-error {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  padding: var(--size-4-4);
+}
+
+.daily-flow-routine-card.is-disabled {
+  opacity: 0.62;
+}
+
+.daily-flow-routine-card h3 {
+  margin: var(--size-4-2) 0;
+}
+
+.daily-flow-routine-summary {
+  margin-bottom: var(--size-4-2);
+}
+
+.daily-flow-routine-card-heading {
+  justify-content: flex-end;
+}
+
+.daily-flow-routine-toggle,
+.daily-flow-routine-inline-check {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--size-4-2);
+}
+
+.daily-flow-routine-card-actions,
+.daily-flow-routine-footer {
+  flex-wrap: wrap;
+  margin-top: var(--size-4-3);
+}
+
+.daily-flow-routine-footer {
+  justify-content: flex-end;
+}
+
+.daily-flow-routine-editor-heading {
+  margin-bottom: var(--size-4-4);
+}
+
+.daily-flow-routine-section,
+.daily-flow-routine-preview,
+.daily-flow-routine-error {
+  margin-bottom: var(--size-4-4);
+}
+
+.daily-flow-routine-section > h3,
+.daily-flow-routine-preview > h3 {
+  margin-top: 0;
+}
+
+.daily-flow-routine-field {
+  margin-bottom: var(--size-4-4);
+}
+
+.daily-flow-routine-label {
+  display: block;
+  font-weight: var(--font-semibold);
+  margin-bottom: var(--size-4-1);
+}
+
+.daily-flow-routine-field > input[type="text"],
+.daily-flow-routine-field > input[type="date"],
+.daily-flow-routine-field > select {
+  width: 100%;
+}
+
+.daily-flow-routine-hint {
+  margin-bottom: var(--size-4-2);
+}
+
+.daily-flow-routine-inline {
+  flex-wrap: wrap;
+}
+
+.daily-flow-routine-inline input[type="number"] {
+  width: 84px;
+}
+
+.daily-flow-routine-range {
+  display: grid;
+  gap: var(--size-4-3);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.daily-flow-routine-choice-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-1);
+}
+
+.daily-flow-routine-choice-chip {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  cursor: pointer;
+  padding: var(--size-4-1) var(--size-4-2);
+}
+
+.daily-flow-routine-choice-chip.is-selected {
+  background: var(--interactive-accent);
+  border-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.daily-flow-routine-choice-chip input {
+  height: 0;
+  opacity: 0;
+  position: absolute;
+  width: 0;
+}
+
+.daily-flow-routine-choice-grid.is-compact .daily-flow-routine-choice-chip {
+  min-width: 2.4em;
+  text-align: center;
+}
+
+.daily-flow-routine-date-row,
+.daily-flow-routine-ordinal {
+  align-items: flex-start;
+  margin-bottom: var(--size-4-2);
+}
+
+.daily-flow-routine-ordinal-days {
+  flex: 1;
+}
+
+.daily-flow-routine-error {
+  background: var(--background-modifier-error);
+  color: var(--text-error);
+}
+
+@media (max-width: 600px) {
+  .daily-flow-routine-range {
+    grid-template-columns: 1fr;
+  }
+
+  .daily-flow-routine-header,
+  .daily-flow-routine-ordinal {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

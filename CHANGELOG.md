@@ -1,5 +1,13 @@
 # Changelog
 
+## 26.9.0
+
+- Add a mobile-friendly visual routine manager with summaries and upcoming-date previews.
+- Add exact-date and anchored daily, weekly, monthly, and yearly calendar schedules.
+- Support every-N intervals, date ranges, multiple weekdays/months, last-day rules, and ordinal weekdays such as the third Saturday of every second month.
+- Extend completion-relative routines to days, weeks, months, and years.
+- Preserve Markdown storage, import legacy routine rules, and write the normalized schedule schema on save.
+
 ## 26.8.2
 
 - Replace Moment types with a small immutable calendar-date implementation so source review does not depend on scanner-installed type packages.

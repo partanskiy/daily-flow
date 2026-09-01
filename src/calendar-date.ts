@@ -59,8 +59,16 @@ export class CalendarDate {
     return this.month;
   }
 
+  yearNumber(): number {
+    return this.year;
+  }
+
   dayOfMonth(): number {
     return this.day;
+  }
+
+  daysInMonth(): number {
+    return daysInMonth(this.year, this.month);
   }
 
   addDays(amount: number): CalendarDate {
@@ -69,10 +77,35 @@ export class CalendarDate {
     return CalendarDate.fromUtcDate(value);
   }
 
+  addMonths(amount: number): CalendarDate {
+    const monthIndex = this.year * 12 + (this.month - 1) + amount;
+    const year = Math.floor(monthIndex / 12);
+    const month = ((monthIndex % 12) + 12) % 12 + 1;
+    return new CalendarDate(year, month, Math.min(this.day, daysInMonth(year, month)));
+  }
+
   addYears(amount: number): CalendarDate {
     const year = this.year + amount;
     const day = Math.min(this.day, daysInMonth(year, this.month));
     return new CalendarDate(year, this.month, day);
+  }
+
+  startOfWeek(firstWeekday = 1): CalendarDate {
+    const offset = (this.weekdayIndex() - firstWeekday + 7) % 7;
+    return this.addDays(-offset);
+  }
+
+  daysUntil(other: CalendarDate): number {
+    const millisecondsPerDay = 24 * 60 * 60 * 1000;
+    return Math.round((other.toUtcDate().getTime() - this.toUtcDate().getTime()) / millisecondsPerDay);
+  }
+
+  monthsUntil(other: CalendarDate): number {
+    return (other.year - this.year) * 12 + other.month - this.month;
+  }
+
+  isSame(other: CalendarDate): boolean {
+    return this.sortKey() === other.sortKey();
   }
 
   isBefore(other: CalendarDate): boolean {
