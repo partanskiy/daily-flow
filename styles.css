@@ -137,6 +137,27 @@
   width: 100%;
 }
 
+.daily-flow-routine-condition {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  padding: var(--size-4-3);
+}
+
+.daily-flow-routine-condition .daily-flow-routine-condition {
+  background: var(--background-primary);
+}
+
+.daily-flow-routine-condition-row {
+  border-left: 3px solid var(--interactive-accent);
+  margin-bottom: var(--size-4-3);
+  padding-left: var(--size-4-3);
+}
+
+.daily-flow-routine-condition-row > button {
+  margin-top: var(--size-4-2);
+}
+
 .daily-flow-routine-hint {
   margin-bottom: var(--size-4-2);
 }

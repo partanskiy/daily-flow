@@ -16,19 +16,37 @@ import {
   parseCalloutTasks,
   removeRows,
   resolveSelections,
+  routineIdFromText,
+  routineOccurrenceIdFromText,
   taskIdentity,
 } from "./markdown";
 import { CalendarDate } from "./calendar-date";
 import {
-  nextAfterCompletionDate,
+  datesForTrigger,
   routineScheduleMatchesDate,
+  triggerBoundary,
 } from "./routine-schedule";
+import { dateSetMatches } from "./date-set";
 import { parseRoutinesMarkdown, routinesMarkdown } from "./routines-file";
 import { RoutineManagerModal } from "./routine-modal";
 import { DEFAULT_SETTINGS, sanitizeSettings } from "./settings-model";
 import type { DailyFlowSettings } from "./settings-model";
 import { DailyFlowSettingTab } from "./settings";
 import type { RoutineRule, TaskBlock, TaskRow } from "./types";
+
+interface RoutineHistoryRow {
+  date: CalendarDate;
+  row: TaskRow;
+  routineId: string | null;
+  occurrenceId: string | null;
+  completionDate: CalendarDate | null;
+}
+
+interface DueRoutineOccurrence {
+  rule: RoutineRule;
+  dueDate: CalendarDate;
+  occurrenceId: string;
+}
 
 const errorMessage = (error: unknown): string => error instanceof Error
   ? error.message
@@ -514,14 +532,12 @@ export default class DailyFlowPlugin extends Plugin {
     return parsed.rules;
   }
 
-  private routineMatches(row: TaskRow, rule: RoutineRule): boolean {
-    return row.text.includes(`%%routine:${rule.id}%%`)
-      || taskIdentity(row.text) === taskIdentity(rule.text);
-  }
-
-  private async afterCompletionDue(rule: RoutineRule, targetDate: CalendarDate): Promise<boolean> {
-    const { schedule } = rule;
-    if (schedule.type !== "after-completion") return false;
+  private async routineHistory(
+    rules: readonly RoutineRule[],
+    targetDate: CalendarDate,
+    currentFile: TFile,
+    currentMarkdown: string,
+  ): Promise<RoutineHistoryRow[]> {
     const files = this.app.vault.getMarkdownFiles()
       .filter((file) => {
         const date = this.parseDailyDate(file);
@@ -529,45 +545,128 @@ export default class DailyFlowPlugin extends Plugin {
       });
     const contents = await Promise.all(files.map(async (file) => ({
       date: this.parseDailyDate(file),
-      markdown: await this.app.vault.cachedRead(file),
+      markdown: file.path === currentFile.path
+        ? currentMarkdown
+        : await this.app.vault.cachedRead(file),
     })));
-
-    let latestCompletion: CalendarDate | null = null;
-    const openDates: CalendarDate[] = [];
+    const result: RoutineHistoryRow[] = [];
     for (const { date, markdown } of contents) {
       if (!date) continue;
       for (const row of parseCalloutTasks(markdown, this.settings.groups)) {
-        if (!this.routineMatches(row, rule)) continue;
+        const routineId = routineIdFromText(row.text)
+          ?? rules.find((rule) => taskIdentity(row.text) === taskIdentity(rule.text))?.id
+          ?? null;
+        if (!routineId) continue;
+        let completionDate: CalendarDate | null = null;
         if (row.status.toLocaleLowerCase() === "x") {
           const explicit = row.text.match(/✅\s*(\d{4}-\d{2}-\d{2})/)?.[1];
-          const completion = explicit ? CalendarDate.parseIso(explicit) : date;
-          if (completion && !completion.isAfter(targetDate) && (
-            !latestCompletion || completion.isAfter(latestCompletion)
-          )) {
-            latestCompletion = completion;
-          }
-        } else if (row.status === " ") {
-          openDates.push(date);
+          completionDate = explicit ? CalendarDate.parseIso(explicit) : date;
+          if (completionDate?.isAfter(targetDate)) completionDate = null;
         }
+        result.push({
+          date,
+          row,
+          routineId,
+          occurrenceId: routineOccurrenceIdFromText(row.text),
+          completionDate,
+        });
       }
     }
-
-    const due = nextAfterCompletionDate(schedule, latestCompletion);
-    if (!due) return false;
-    if (targetDate.isBefore(due)) return false;
-
-    return !openDates.some((date) => (
-      !date.isBefore(due) && !date.isAfter(targetDate)
-    ));
+    return result;
   }
 
-  private async routineDue(rule: RoutineRule, targetDate: CalendarDate): Promise<boolean> {
-    const { schedule } = rule;
-    if (!rule.enabled) return false;
-    if (schedule.type === "after-completion") {
-      return this.afterCompletionDue(rule, targetDate);
+  private occurrenceId(ruleId: string, eventKey: string, dueDate?: CalendarDate): string {
+    const source = `${ruleId}|${eventKey}|${dueDate?.formatIso() ?? "first"}`;
+    let hash = 2166136261;
+    for (let index = 0; index < source.length; index += 1) {
+      hash ^= source.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
     }
-    return routineScheduleMatchesDate(schedule, targetDate);
+    return `${ruleId}.${(hash >>> 0).toString(36)}`;
+  }
+
+  private dueForFixedTrigger(
+    rule: RoutineRule,
+    targetDate: CalendarDate,
+  ): DueRoutineOccurrence[] {
+    const { schedule } = rule;
+    if (schedule.trigger.type !== "fixed") return [];
+    if (schedule.select.type === "all") {
+      if (!routineScheduleMatchesDate(schedule, targetDate)) return [];
+      return [{
+        rule,
+        dueDate: targetDate,
+        occurrenceId: this.occurrenceId(rule.id, `fixed:${schedule.trigger.date}`, targetDate),
+      }];
+    }
+    const triggerDate = CalendarDate.parseIso(schedule.trigger.date);
+    if (!triggerDate) return [];
+    const dueDate = datesForTrigger(schedule, triggerDate, 1)[0];
+    if (!dueDate || targetDate.isBefore(dueDate)) return [];
+    if (!targetDate.isSame(dueDate) && !schedule.lifecycle.catchUp) return [];
+    return [{
+      rule,
+      dueDate,
+      occurrenceId: this.occurrenceId(rule.id, `fixed:${schedule.trigger.date}`),
+    }];
+  }
+
+  private dueForCompletionTrigger(
+    rule: RoutineRule,
+    targetDate: CalendarDate,
+    history: readonly RoutineHistoryRow[],
+  ): DueRoutineOccurrence[] {
+    const { schedule } = rule;
+    if (schedule.trigger.type !== "completion") return [];
+    const sourceId = schedule.trigger.routine === "self"
+      ? rule.id
+      : schedule.trigger.routine;
+    let events = history
+      .filter((item) => item.routineId === sourceId && item.completionDate)
+      .map((item) => ({
+        date: item.completionDate as CalendarDate,
+        key: item.occurrenceId
+          ? `occurrence:${item.occurrenceId}`
+          : `legacy:${sourceId}:${item.date.formatIso()}:${item.row.start}`,
+        initial: false,
+      }));
+    if (schedule.lifecycle.overlap === "single-open" && events.length > 1) {
+      events = events.sort((left, right) => left.date.formatIso().localeCompare(right.date.formatIso())).slice(-1);
+    }
+    if (!events.length && schedule.trigger.initial) {
+      const initial = CalendarDate.parseIso(schedule.trigger.initial);
+      if (initial) events.push({ date: initial, key: "initial", initial: true });
+    }
+
+    const result: DueRoutineOccurrence[] = [];
+    for (const event of events) {
+      if (event.date.isAfter(targetDate)) continue;
+      if (schedule.select.type === "first") {
+        const dueDate = datesForTrigger(schedule, event.date, 1, event.initial)[0];
+        if (!dueDate || targetDate.isBefore(dueDate)) continue;
+        if (!targetDate.isSame(dueDate) && !schedule.lifecycle.catchUp) continue;
+        result.push({
+          rule,
+          dueDate,
+          occurrenceId: this.occurrenceId(rule.id, event.key),
+        });
+        continue;
+      }
+
+      const boundary = triggerBoundary(schedule, event.date, event.initial);
+      const until = schedule.window.until ? CalendarDate.parseIso(schedule.window.until) : null;
+      if (
+        targetDate.isBefore(boundary)
+        || (until && targetDate.isAfter(until))
+        || !dateSetMatches(schedule.dates, targetDate, event.date)
+      ) continue;
+      result.push({
+        rule,
+        dueDate: targetDate,
+        occurrenceId: this.occurrenceId(rule.id, event.key, targetDate),
+      });
+    }
+    return result;
   }
 
   private async materializeRoutines(
@@ -583,22 +682,36 @@ export default class DailyFlowPlugin extends Plugin {
       const markdown = editor
         ? editor.getValue()
         : await this.app.vault.cachedRead(file);
-      const currentRows = parseCalloutTasks(markdown, this.settings.groups);
-      const due: RoutineRule[] = [];
+      const history = await this.routineHistory(rules, targetDate, file, markdown);
+      const materialized = new Set(
+        history.map((item) => item.occurrenceId).filter((item): item is string => item !== null),
+      );
+      const due: DueRoutineOccurrence[] = [];
 
       for (const rule of rules) {
-        const alreadyPresent = currentRows.some((row) => this.routineMatches(row, rule));
-        if (!alreadyPresent && await this.routineDue(rule, targetDate)) due.push(rule);
+        if (!rule.enabled) continue;
+        const hasOpen = history.some((item) => item.routineId === rule.id && item.row.status === " ");
+        if (rule.schedule.lifecycle.overlap === "single-open" && hasOpen) continue;
+        const candidates = rule.schedule.trigger.type === "fixed"
+          ? this.dueForFixedTrigger(rule, targetDate)
+          : this.dueForCompletionTrigger(rule, targetDate, history);
+        for (const candidate of candidates) {
+          if (!materialized.has(candidate.occurrenceId)) {
+            due.push(candidate);
+            materialized.add(candidate.occurrenceId);
+            if (rule.schedule.lifecycle.overlap === "single-open") break;
+          }
+        }
       }
 
       if (!due.length) {
         if (notify) new Notice("На этот день новых рутин нет");
         return;
       }
-      const blocks: TaskBlock[] = due.map((rule) => ({
+      const blocks: TaskBlock[] = due.map(({ rule, dueDate, occurrenceId }) => ({
         group: rule.group,
-        text: `${rule.text} %%routine:${rule.id}%%`,
-        blockLines: [`> - [ ] ${rule.text} %%routine:${rule.id}%%`],
+        text: `${rule.text} %%routine:${rule.id}%% %%routine-occurrence:${occurrenceId}%% %%routine-due:${dueDate.formatIso()}%%`,
+        blockLines: [`> - [ ] ${rule.text} %%routine:${rule.id}%% %%routine-occurrence:${occurrenceId}%% %%routine-due:${dueDate.formatIso()}%%`],
       }));
 
       if (editor) {

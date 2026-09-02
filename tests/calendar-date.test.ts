@@ -51,6 +51,15 @@ describe("CalendarDate", () => {
     expect(end?.startOfWeek().formatIso()).toBe("2026-03-02");
   });
 
+  it("derives calendar fields across ISO-year boundaries", () => {
+    const date = CalendarDate.parseIso("2021-01-01");
+
+    expect(date?.dayOfYear()).toBe(1);
+    expect(date?.isoWeekYear()).toBe(2020);
+    expect(date?.isoWeekNumber()).toBe(53);
+    expect(date?.quarterNumber()).toBe(1);
+  });
+
   it("compares calendar dates", () => {
     const earlier = CalendarDate.parseIso("2026-08-22");
     const later = CalendarDate.parseIso("2026-08-23");

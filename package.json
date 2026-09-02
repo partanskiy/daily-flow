@@ -1,6 +1,6 @@
 {
   "name": "daily-flow",
-  "version": "26.9.0",
+  "version": "26.9.1",
   "description": "Move daily tasks between notes and a backlog, and materialize scheduled routines.",
   "main": "main.js",
   "type": "module",

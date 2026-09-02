@@ -1,5 +1,14 @@
 # Changelog
 
+## 26.9.1
+
+- Replace separate calendar and after-completion schedules with one event-driven chain model.
+- Add fixed and routine-completion triggers, relative not-before boundaries, first/all selection, catch-up, and overlap policies.
+- Add composable date sets with calendar fields, cadence, ordinal matching, AND, OR, and exclusion.
+- Track generated occurrences and their original due dates in Markdown to prevent duplicates across moves and dependent routines.
+- Replace the routine editor with a recursive visual condition builder that writes schema v2.
+- Continue importing the previously released schedule shapes when an older routines file is opened.
+
 ## 26.9.0
 
 - Add a mobile-friendly visual routine manager with summaries and upcoming-date previews.

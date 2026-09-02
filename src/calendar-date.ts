@@ -95,6 +95,37 @@ export class CalendarDate {
     return this.addDays(-offset);
   }
 
+  startOfMonth(): CalendarDate {
+    return new CalendarDate(this.year, this.month, 1);
+  }
+
+  startOfYear(): CalendarDate {
+    return new CalendarDate(this.year, 1, 1);
+  }
+
+  dayOfYear(): number {
+    return this.startOfYear().daysUntil(this) + 1;
+  }
+
+  isoWeekYear(): number {
+    return this.addDays(4 - ((this.weekdayIndex() + 6) % 7 + 1)).year;
+  }
+
+  isoWeekNumber(): number {
+    const weekday = (this.weekdayIndex() + 6) % 7 + 1;
+    const thursday = this.addDays(4 - weekday);
+    const firstThursday = new CalendarDate(thursday.year, 1, 4);
+    return Math.floor(firstThursday.startOfWeek().daysUntil(thursday.startOfWeek()) / 7) + 1;
+  }
+
+  weekOfMonth(): number {
+    return Math.floor(this.startOfMonth().startOfWeek().daysUntil(this) / 7) + 1;
+  }
+
+  quarterNumber(): number {
+    return Math.floor((this.month - 1) / 3) + 1;
+  }
+
   daysUntil(other: CalendarDate): number {
     const millisecondsPerDay = 24 * 60 * 60 * 1000;
     return Math.round((other.toUtcDate().getTime() - this.toUtcDate().getTime()) / millisecondsPerDay);

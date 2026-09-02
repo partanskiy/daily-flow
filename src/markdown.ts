@@ -24,6 +24,8 @@ export const splitMarkdown = (markdown: string): SplitMarkdown => ({
 
 export const taskIdentity = (text: string | null | undefined): string => (text ?? "")
   .replace(/\s*%%routine:[^%]+%%/g, "")
+  .replace(/\s*%%routine-occurrence:[^%]+%%/g, "")
+  .replace(/\s*%%routine-due:\d{4}-\d{2}-\d{2}%%/g, "")
   .replace(/\s*✅\s*\d{4}-\d{2}-\d{2}\b/g, "")
   .replace(/\s*➡\s*\[\[[^\]]+\]\]\s*$/g, "")
   .replace(/\s+/g, " ")
@@ -32,8 +34,20 @@ export const taskIdentity = (text: string | null | undefined): string => (text ?
 
 export const displayTaskText = (text: string | null | undefined): string => (text ?? "")
   .replace(/\s*%%routine:[^%]+%%/g, "")
+  .replace(/\s*%%routine-occurrence:[^%]+%%/g, "")
+  .replace(/\s*%%routine-due:\d{4}-\d{2}-\d{2}%%/g, "")
   .replace(/\s+/g, " ")
   .trim();
+
+export const routineIdFromText = (text: string | null | undefined): string | null => (
+  (text ?? "").match(/%%routine:([A-Za-z0-9][A-Za-z0-9._-]*)%%/)?.[1] ?? null
+);
+
+export const routineOccurrenceIdFromText = (
+  text: string | null | undefined,
+): string | null => (
+  (text ?? "").match(/%%routine-occurrence:([A-Za-z0-9][A-Za-z0-9._-]*)%%/)?.[1] ?? null
+);
 
 export const parseCalloutTasks = (
   markdown: string,
@@ -156,14 +170,18 @@ export const insertBlocks = (
     const groupBlocks = blocks.filter((block) => block.group === group);
     if (!groupBlocks.length) continue;
 
+    const insertionIdentity = (text: string): string => {
+      const occurrence = routineOccurrenceIdFromText(text);
+      return occurrence ? `routine-occurrence:${occurrence}` : taskIdentity(text);
+    };
     const existing = new Set(
       parseCalloutTasks(lines.join(eol), groups)
         .filter((row) => row.group === group && row.status === " ")
-        .map((row) => row.identity),
+        .map((row) => insertionIdentity(row.text)),
     );
     const accepted: TaskBlock[] = [];
     for (const block of groupBlocks) {
-      const identity = taskIdentity(block.text || block.blockLines[0]);
+      const identity = insertionIdentity(block.text || block.blockLines[0] || "");
       if (!identity || existing.has(identity)) continue;
       existing.add(identity);
       accepted.push(block);

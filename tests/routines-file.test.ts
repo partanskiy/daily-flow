@@ -11,11 +11,18 @@ const RULE: RoutineRule = {
   group: "Личное",
   enabled: true,
   schedule: {
-    type: "calendar",
-    unit: "month",
-    every: 2,
-    from: "2026-09-01",
-    ordinalWeekdays: [{ ordinal: 3, weekday: 6 }],
+    version: 2,
+    trigger: { type: "fixed", date: "2026-09-01" },
+    window: {},
+    dates: {
+      type: "ordinal",
+      set: { type: "field", field: "weekday", values: [6] },
+      within: "month",
+      ordinal: 3,
+      direction: "from-start",
+    },
+    select: { type: "all", relation: "on-or-after" },
+    lifecycle: { catchUp: false, overlap: "allow" },
   },
 };
 

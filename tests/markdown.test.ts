@@ -7,6 +7,8 @@ import {
   markForwarded,
   parseCalloutTasks,
   removeRows,
+  routineIdFromText,
+  routineOccurrenceIdFromText,
   taskIdentity,
 } from "../src/markdown";
 
@@ -38,8 +40,10 @@ describe("task parsing", () => {
 
   it("normalizes routine, completion, and forwarding metadata", () => {
     expect(taskIdentity(
-      "Проверить почту %%routine:mail%% ✅ 2026-08-23 ➡ [[2026.08.24 ПН]]",
+      "Проверить почту %%routine:mail%% %%routine-occurrence:mail.abc%% %%routine-due:2026-08-20%% ✅ 2026-08-23 ➡ [[2026.08.24 ПН]]",
     )).toBe("проверить почту");
+    expect(routineIdFromText("Task %%routine:mail%%")).toBe("mail");
+    expect(routineOccurrenceIdFromText("Task %%routine-occurrence:mail.abc%%")).toBe("mail.abc");
   });
 });
 
@@ -58,6 +62,18 @@ describe("task moves", () => {
 
     expect(inserted.match(/Подготовить отчёт/g)).toHaveLength(1);
     expect(inserted).not.toContain("> [!todo]+ Рабочее\n> - [ ]\n");
+  });
+
+  it("allows distinct routine occurrences with the same visible text", () => {
+    const target = ensurePlaceholders("", GROUPS);
+    const first = "> - [ ] Полить цветы %%routine:flowers%% %%routine-occurrence:flowers.a%%";
+    const second = "> - [ ] Полить цветы %%routine:flowers%% %%routine-occurrence:flowers.b%%";
+    const inserted = insertBlocks(target, [
+      { group: "Личное", text: first, blockLines: [first] },
+      { group: "Личное", text: second, blockLines: [second] },
+    ], GROUPS);
+
+    expect(inserted.match(/Полить цветы/g)).toHaveLength(2);
   });
 
   it("marks the source row as forwarded", () => {

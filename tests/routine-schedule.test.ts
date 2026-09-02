@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { CalendarDate } from "../src/calendar-date";
+import { dateSetMatches } from "../src/date-set";
 import {
-  nextAfterCompletionDate,
+  datesForTrigger,
   nextRoutineDates,
   parseRoutineRule,
   routineScheduleMatchesDate,
 } from "../src/routine-schedule";
-import type { RoutineCalendarSchedule, RoutineSchedule } from "../src/types";
+import type { RoutineDateSet, RoutineSchedule } from "../src/types";
 
 const GROUPS = ["Рабочее", "Личное"];
 
@@ -17,151 +18,175 @@ const date = (value: string): CalendarDate => {
   return result;
 };
 
-describe("calendar routine schedules", () => {
-  it("matches exact dates only once", () => {
-    const schedule: RoutineSchedule = {
-      type: "dates",
-      dates: ["2026-09-01", "2026-12-31"],
-    };
+const schedule = (dates: RoutineDateSet, overrides: Partial<RoutineSchedule> = {}): RoutineSchedule => ({
+  version: 2,
+  trigger: { type: "fixed", date: "2026-09-01" },
+  window: {},
+  dates,
+  select: { type: "all", relation: "on-or-after" },
+  lifecycle: { catchUp: false, overlap: "allow" },
+  ...overrides,
+});
 
-    expect(routineScheduleMatchesDate(schedule, date("2026-09-01"))).toBe(true);
-    expect(routineScheduleMatchesDate(schedule, date("2026-09-02"))).toBe(false);
+const thirdSaturday: RoutineDateSet = {
+  type: "ordinal",
+  set: { type: "field", field: "weekday", values: [6] },
+  within: "month",
+  ordinal: 3,
+  direction: "from-start",
+};
+
+describe("date-set algebra", () => {
+  it("combines conditions with AND, OR and exclusion", () => {
+    const set: RoutineDateSet = {
+      type: "except",
+      base: {
+        type: "any-of",
+        sets: [
+          { type: "field", field: "weekday", values: [0, 6] },
+          { type: "field", field: "day-of-month", values: [1] },
+        ],
+      },
+      exclude: { type: "dates", dates: ["2026-11-01"] },
+    };
+    const trigger = date("2026-09-01");
+
+    expect(dateSetMatches(set, date("2026-10-31"), trigger)).toBe(true);
+    expect(dateSetMatches(set, date("2026-11-01"), trigger)).toBe(false);
+    expect(dateSetMatches(set, date("2026-11-02"), trigger)).toBe(false);
   });
 
-  it("anchors every N days at the start date and respects the end date", () => {
-    const schedule: RoutineCalendarSchedule = {
-      type: "calendar",
-      unit: "day",
-      every: 3,
-      from: "2026-09-02",
-      until: "2026-09-08",
+  it("finds the third Saturday and the last day of a month", () => {
+    const trigger = date("2026-01-01");
+    const lastDay: RoutineDateSet = {
+      type: "ordinal",
+      set: { type: "all" },
+      within: "month",
+      ordinal: 1,
+      direction: "from-end",
     };
 
-    expect(routineScheduleMatchesDate(schedule, date("2026-09-01"))).toBe(false);
-    expect(routineScheduleMatchesDate(schedule, date("2026-09-02"))).toBe(true);
-    expect(routineScheduleMatchesDate(schedule, date("2026-09-05"))).toBe(true);
-    expect(routineScheduleMatchesDate(schedule, date("2026-09-08"))).toBe(true);
-    expect(routineScheduleMatchesDate(schedule, date("2026-09-11"))).toBe(false);
-  });
-
-  it("supports selected weekdays in every second Monday-based week", () => {
-    const schedule: RoutineCalendarSchedule = {
-      type: "calendar",
-      unit: "week",
-      every: 2,
-      from: "2026-08-31",
-      weekdays: [1, 4],
-    };
-
-    expect(routineScheduleMatchesDate(schedule, date("2026-08-31"))).toBe(true);
-    expect(routineScheduleMatchesDate(schedule, date("2026-09-03"))).toBe(true);
-    expect(routineScheduleMatchesDate(schedule, date("2026-09-07"))).toBe(false);
-    expect(routineScheduleMatchesDate(schedule, date("2026-09-14"))).toBe(true);
-  });
-
-  it("matches the third Saturday of every second month", () => {
-    const schedule: RoutineCalendarSchedule = {
-      type: "calendar",
-      unit: "month",
-      every: 2,
-      from: "2026-09-01",
-      ordinalWeekdays: [{ ordinal: 3, weekday: 6 }],
-    };
-
-    expect(routineScheduleMatchesDate(schedule, date("2026-09-19"))).toBe(true);
-    expect(routineScheduleMatchesDate(schedule, date("2026-10-17"))).toBe(false);
-    expect(routineScheduleMatchesDate(schedule, date("2026-11-21"))).toBe(true);
-    expect(nextRoutineDates(schedule, date("2026-09-01"), 3).map((item) => item.formatIso()))
-      .toEqual(["2026-09-19", "2026-11-21", "2027-01-16"]);
-  });
-
-  it("supports literal and last days of a month", () => {
-    const schedule: RoutineCalendarSchedule = {
-      type: "calendar",
-      unit: "month",
-      every: 1,
-      from: "2026-01-01",
-      monthDays: [15, -1],
-    };
-
-    expect(routineScheduleMatchesDate(schedule, date("2026-02-15"))).toBe(true);
-    expect(routineScheduleMatchesDate(schedule, date("2026-02-28"))).toBe(true);
-    expect(routineScheduleMatchesDate(schedule, date("2026-02-27"))).toBe(false);
-  });
-
-  it("combines yearly month and within-month selectors", () => {
-    const schedule: RoutineCalendarSchedule = {
-      type: "calendar",
-      unit: "year",
-      every: 2,
-      from: "2026-09-01",
-      months: [3, 9],
-      monthDays: [1],
-    };
-
-    expect(routineScheduleMatchesDate(schedule, date("2026-09-01"))).toBe(true);
-    expect(routineScheduleMatchesDate(schedule, date("2027-09-01"))).toBe(false);
-    expect(routineScheduleMatchesDate(schedule, date("2028-03-01"))).toBe(true);
+    expect(dateSetMatches(thirdSaturday, date("2026-09-19"), trigger)).toBe(true);
+    expect(dateSetMatches(thirdSaturday, date("2026-09-12"), trigger)).toBe(false);
+    expect(dateSetMatches(lastDay, date("2026-02-28"), trigger)).toBe(true);
+    expect(dateSetMatches(lastDay, date("2026-02-27"), trigger)).toBe(false);
   });
 });
 
-describe("completion-relative schedules", () => {
-  it("uses the first date without history and counts calendar months after completion", () => {
-    const schedule = {
-      type: "after-completion" as const,
-      unit: "month" as const,
-      every: 1,
-      first: "2026-09-01",
-    };
+describe("fixed-trigger chains", () => {
+  it("matches the third Saturday of every second calendar month", () => {
+    const value = schedule({
+      type: "all-of",
+      sets: [
+        { type: "cadence", unit: "month", every: 2, anchor: "2026-09-01" },
+        thirdSaturday,
+      ],
+    });
 
-    expect(nextAfterCompletionDate(schedule, null)?.formatIso()).toBe("2026-09-01");
-    expect(nextAfterCompletionDate(schedule, date("2027-01-31"))?.formatIso())
+    expect(routineScheduleMatchesDate(value, date("2026-09-19"))).toBe(true);
+    expect(routineScheduleMatchesDate(value, date("2026-10-17"))).toBe(false);
+    expect(routineScheduleMatchesDate(value, date("2026-11-21"))).toBe(true);
+    expect(nextRoutineDates(value, date("2026-09-01"), 3).map((item) => item.formatIso()))
+      .toEqual(["2026-09-19", "2026-11-21", "2027-01-16"]);
+  });
+
+  it("supports all common calendar fields", () => {
+    const trigger = date("2026-01-01");
+    const leapDay = date("2024-02-29");
+
+    expect(dateSetMatches({ type: "field", field: "day-of-year", values: [60] }, leapDay, trigger)).toBe(true);
+    expect(dateSetMatches({ type: "field", field: "iso-week", values: [1] }, date("2026-01-01"), trigger)).toBe(true);
+    expect(dateSetMatches({ type: "field", field: "quarter", values: [3] }, date("2026-09-01"), trigger)).toBe(true);
+  });
+});
+
+describe("completion-trigger chains", () => {
+  const completionSchedule = (offset: { value: number; unit: "day" | "month" }): RoutineSchedule => ({
+    version: 2,
+    trigger: { type: "completion", routine: "self", initial: "2026-09-01" },
+    window: { notBefore: offset },
+    dates: thirdSaturday,
+    select: { type: "first", relation: "on-or-after" },
+    lifecycle: { catchUp: true, overlap: "single-open" },
+  });
+
+  it("takes the next Saturday no earlier than ten days after completion", () => {
+    const value = completionSchedule({ value: 10, unit: "day" });
+    value.dates = { type: "field", field: "weekday", values: [6] };
+
+    expect(datesForTrigger(value, date("2026-09-03"), 1)[0]?.formatIso())
+      .toBe("2026-09-19");
+  });
+
+  it("distinguishes ninety days from three calendar months before alignment", () => {
+    const ninetyDays = completionSchedule({ value: 90, unit: "day" });
+    const threeMonths = completionSchedule({ value: 3, unit: "month" });
+    const completed = date("2026-09-20");
+
+    expect(datesForTrigger(ninetyDays, completed, 1)[0]?.formatIso()).toBe("2026-12-19");
+    expect(datesForTrigger(threeMonths, completed, 1)[0]?.formatIso()).toBe("2027-01-16");
+  });
+
+  it("uses initial as a ready first due date, without applying the offset", () => {
+    const value = completionSchedule({ value: 90, unit: "day" });
+
+    expect(datesForTrigger(value, date("2026-09-01"), 1, true)[0]?.formatIso())
+      .toBe("2026-09-19");
+  });
+
+  it("uses calendar arithmetic for month offsets", () => {
+    const value = completionSchedule({ value: 1, unit: "month" });
+    value.dates = { type: "all" };
+
+    expect(datesForTrigger(value, date("2027-01-31"), 1)[0]?.formatIso())
       .toBe("2027-02-28");
   });
 });
 
-describe("routine parsing", () => {
-  it("normalizes legacy weekday schedules", () => {
+describe("routine parsing and migration", () => {
+  it("accepts and normalizes version 2", () => {
+    const value = schedule(thirdSaturday);
+    const parsed = parseRoutineRule({
+      id: "vacuum",
+      text: "Пропылесосить",
+      group: "личное",
+      schedule: value,
+    }, GROUPS);
+
+    expect(parsed.rule?.group).toBe("Личное");
+    expect(parsed.rule?.schedule).toEqual(value);
+  });
+
+  it("imports the released calendar format into the date-set model", () => {
     const parsed = parseRoutineRule({
       id: "sport",
       text: "Заняться спортом",
       group: "личное",
-      schedule: { type: "weekdays", days: [1, 4], from: "2026-08-10" },
+      schedule: { type: "calendar", unit: "week", every: 1, from: "2026-08-10", weekdays: [1, 4] },
     }, GROUPS);
 
-    expect(parsed.rule).toEqual({
-      id: "sport",
-      text: "Заняться спортом",
-      group: "Личное",
-      enabled: true,
-      schedule: {
-        type: "calendar",
-        unit: "week",
-        every: 1,
-        from: "2026-08-10",
-        weekdays: [1, 4],
-      },
-    });
+    expect(parsed.rule?.schedule.version).toBe(2);
+    expect(routineScheduleMatchesDate(parsed.rule!.schedule, date("2026-09-03"))).toBe(true);
   });
 
-  it("rejects a monthly schedule without a day selector", () => {
+  it("imports the released completion-relative format", () => {
     const parsed = parseRoutineRule({
-      id: "broken",
-      text: "Broken",
+      id: "nails",
+      text: "Подстричь ногти",
       group: "Личное",
-      schedule: { type: "calendar", unit: "month", every: 1, from: "2026-09-01" },
+      schedule: { type: "after-completion", unit: "day", every: 10, first: "2026-08-18" },
     }, GROUPS);
 
-    expect(parsed.rule).toBeNull();
-    expect(parsed.error).toContain("расписание");
+    expect(parsed.rule?.schedule.trigger).toEqual({ type: "completion", routine: "self", initial: "2026-08-18" });
+    expect(parsed.rule?.schedule.window.notBefore).toEqual({ value: 10, unit: "day" });
   });
 
-  it("rejects ids that would break the Markdown routine marker", () => {
+  it("rejects ids that would break the Markdown marker", () => {
     const parsed = parseRoutineRule({
       id: "bad%%id",
       text: "Broken",
       group: "Личное",
-      schedule: { type: "dates", dates: ["2026-09-01"] },
+      schedule: schedule({ type: "all" }),
     }, GROUPS);
 
     expect(parsed.rule).toBeNull();

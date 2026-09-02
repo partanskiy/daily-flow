@@ -2,47 +2,59 @@ import { App, Modal, Notice } from "obsidian";
 
 import { CalendarDate } from "./calendar-date";
 import {
+  datesForTrigger,
   nextRoutineDates,
   parseRoutineRule,
   routineScheduleSummary,
 } from "./routine-schedule";
 import type {
-  RoutineCalendarSchedule,
+  RoutineDateField,
+  RoutineDateSet,
   RoutineIntervalUnit,
-  RoutineOrdinalWeekday,
   RoutineRule,
   RoutineSchedule,
 } from "./types";
 
 const WEEKDAY_CHOICES = [
-  { value: 1, label: "Пн" },
-  { value: 2, label: "Вт" },
-  { value: 3, label: "Ср" },
-  { value: 4, label: "Чт" },
-  { value: 5, label: "Пт" },
-  { value: 6, label: "Сб" },
+  { value: 1, label: "Пн" }, { value: 2, label: "Вт" },
+  { value: 3, label: "Ср" }, { value: 4, label: "Чт" },
+  { value: 5, label: "Пт" }, { value: 6, label: "Сб" },
   { value: 0, label: "Вс" },
 ];
 
 const MONTH_CHOICES = [
   "Янв", "Фев", "Мар", "Апр", "Май", "Июн",
   "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек",
-];
-
-const ORDINAL_CHOICES = [
-  { value: 1, label: "Первый" },
-  { value: 2, label: "Второй" },
-  { value: 3, label: "Третий" },
-  { value: 4, label: "Четвёртый" },
-  { value: 5, label: "Пятый" },
-  { value: -1, label: "Последний" },
-];
+].map((label, index) => ({ value: index + 1, label }));
 
 const UNIT_CHOICES: Array<{ value: RoutineIntervalUnit; label: string }> = [
   { value: "day", label: "дней" },
   { value: "week", label: "недель" },
   { value: "month", label: "месяцев" },
   { value: "year", label: "лет" },
+];
+
+const FIELD_CHOICES: Array<{ value: RoutineDateField; label: string }> = [
+  { value: "weekday", label: "День недели" },
+  { value: "day-of-month", label: "Число месяца" },
+  { value: "month-of-year", label: "Месяц года" },
+  { value: "year", label: "Год" },
+  { value: "day-of-year", label: "Номер дня в году" },
+  { value: "iso-week", label: "Номер ISO-недели" },
+  { value: "iso-week-year", label: "Год ISO-недели" },
+  { value: "week-of-month", label: "Номер недели месяца" },
+  { value: "quarter", label: "Квартал" },
+];
+
+const SET_CHOICES: Array<{ value: RoutineDateSet["type"]; label: string }> = [
+  { value: "all", label: "Любая дата" },
+  { value: "field", label: "Значение календарного поля" },
+  { value: "dates", label: "Конкретные даты" },
+  { value: "cadence", label: "Каждые N дней / недель / месяцев / лет" },
+  { value: "ordinal", label: "N-й подходящий день внутри периода" },
+  { value: "all-of", label: "Все условия одновременно (И)" },
+  { value: "any-of", label: "Хотя бы одно условие (ИЛИ)" },
+  { value: "except", label: "Условие с исключением" },
 ];
 
 export interface RoutineManagerHost {
@@ -52,24 +64,9 @@ export interface RoutineManagerHost {
   openRoutinesNote(): Promise<void>;
 }
 
-const cloneSchedule = (schedule: RoutineSchedule): RoutineSchedule => {
-  if (schedule.type === "dates") return { ...schedule, dates: [...schedule.dates] };
-  if (schedule.type === "after-completion") return { ...schedule };
-  return {
-    ...schedule,
-    ...(schedule.weekdays ? { weekdays: [...schedule.weekdays] } : {}),
-    ...(schedule.months ? { months: [...schedule.months] } : {}),
-    ...(schedule.monthDays ? { monthDays: [...schedule.monthDays] } : {}),
-    ...(schedule.ordinalWeekdays
-      ? { ordinalWeekdays: schedule.ordinalWeekdays.map((item) => ({ ...item })) }
-      : {}),
-  };
-};
-
-const cloneRule = (rule: RoutineRule): RoutineRule => ({
-  ...rule,
-  schedule: cloneSchedule(rule.schedule),
-});
+const cloneRule = (rule: RoutineRule): RoutineRule => (
+  JSON.parse(JSON.stringify(rule)) as RoutineRule
+);
 
 const createId = (): string => (
   `routine-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -77,59 +74,62 @@ const createId = (): string => (
 
 const today = (): string => CalendarDate.today().formatIso();
 
-const defaultCalendar = (unit: RoutineIntervalUnit): RoutineCalendarSchedule => {
-  const date = CalendarDate.today();
-  const base = {
-    type: "calendar" as const,
-    unit,
-    every: 1,
-    from: date.formatIso(),
-  };
-  if (unit === "week") return { ...base, weekdays: [date.weekdayIndex()] };
-  if (unit === "month") return { ...base, monthDays: [date.dayOfMonth()] };
-  if (unit === "year") {
-    return {
-      ...base,
-      months: [date.monthNumber()],
-      monthDays: [date.dayOfMonth()],
-    };
-  }
-  return base;
-};
+const defaultSchedule = (): RoutineSchedule => ({
+  version: 2,
+  trigger: { type: "fixed", date: today() },
+  window: { notBefore: { value: 0, unit: "day" } },
+  dates: {
+    type: "field",
+    field: "weekday",
+    values: [CalendarDate.today().weekdayIndex()],
+  },
+  select: { type: "all", relation: "on-or-after" },
+  lifecycle: { catchUp: false, overlap: "allow" },
+});
 
 const defaultRule = (group: string): RoutineRule => ({
   id: createId(),
   text: "",
   group,
   enabled: true,
-  schedule: defaultCalendar("week"),
+  schedule: defaultSchedule(),
 });
 
-const addOption = (
-  select: HTMLSelectElement,
-  value: string,
-  label: string,
-): void => {
+const defaultSet = (type: RoutineDateSet["type"]): RoutineDateSet => {
+  if (type === "all") return { type: "all" };
+  if (type === "dates") return { type: "dates", dates: [today()] };
+  if (type === "field") return { type: "field", field: "weekday", values: [6] };
+  if (type === "cadence") return { type: "cadence", unit: "month", every: 1, anchor: "trigger" };
+  if (type === "ordinal") {
+    return {
+      type: "ordinal",
+      set: { type: "field", field: "weekday", values: [6] },
+      within: "month",
+      ordinal: 3,
+      direction: "from-start",
+    };
+  }
+  if (type === "all-of" || type === "any-of") {
+    return { type, sets: [{ type: "field", field: "weekday", values: [6] }] };
+  }
+  return { type: "except", base: { type: "all" }, exclude: { type: "field", field: "weekday", values: [0, 6] } };
+};
+
+const addOption = (select: HTMLSelectElement, value: string, label: string): void => {
   select.add(new Option(label, value));
 };
 
-const createField = (
-  parent: HTMLElement,
-  label: string,
-  description?: string,
-): HTMLElement => {
+const createField = (parent: HTMLElement, label: string, description?: string): HTMLElement => {
   const field = parent.createDiv({ cls: "daily-flow-routine-field" });
   field.createEl("label", { text: label, cls: "daily-flow-routine-label" });
   if (description) field.createDiv({ text: description, cls: "daily-flow-routine-hint" });
   return field;
 };
 
-const selectedValues = (
-  selectors: readonly RoutineOrdinalWeekday[],
-  ordinal: number,
-): number[] => selectors
-  .filter((selector) => selector.ordinal === ordinal)
-  .map((selector) => selector.weekday);
+const parseNumbers = (value: string): number[] => [...new Set(value
+  .split(/[ ,;]+/)
+  .map(Number)
+  .filter((item) => Number.isInteger(item)))];
 
 export class RoutineManagerModal extends Modal {
   private rules: RoutineRule[] = [];
@@ -184,12 +184,11 @@ export class RoutineManagerModal extends Modal {
     this.draft = null;
     this.editorError = "";
     this.contentEl.empty();
-
     const header = this.contentEl.createDiv({ cls: "daily-flow-routine-header" });
     const title = header.createDiv();
     title.createEl("h2", { text: "Рутины" });
     title.createDiv({
-      text: "Календарные правила идут по сетке дат; интервальные отсчитываются от выполнения.",
+      text: "Каждое правило — цепочка: событие → задержка → подходящие даты → выбор экземпляров.",
       cls: "daily-flow-routine-muted",
     });
     const add = header.createEl("button", { text: "Добавить", cls: "mod-cta" });
@@ -197,23 +196,19 @@ export class RoutineManagerModal extends Modal {
 
     if (!this.rules.length) {
       this.contentEl.createDiv({
-        text: "Рутин пока нет. Добавь первую — файл Рутины.md будет создан автоматически.",
+        text: "Рутин пока нет. Добавь первую — файл будет создан автоматически.",
         cls: "daily-flow-routine-empty",
       });
     }
-
     const list = this.contentEl.createDiv({ cls: "daily-flow-routine-list" });
     this.rules.forEach((rule, index) => this.renderCard(list, rule, index));
-
     const footer = this.contentEl.createDiv({ cls: "daily-flow-routine-footer" });
-    const advanced = footer.createEl("button", { text: "Открыть JSON (для сложных случаев)" });
+    const advanced = footer.createEl("button", { text: "Открыть исходный JSON" });
     advanced.addEventListener("click", () => this.openJson());
   }
 
   private renderCard(parent: HTMLElement, rule: RoutineRule, index: number): void {
-    const card = parent.createDiv({
-      cls: `daily-flow-routine-card${rule.enabled ? "" : " is-disabled"}`,
-    });
+    const card = parent.createDiv({ cls: `daily-flow-routine-card${rule.enabled ? "" : " is-disabled"}` });
     const heading = card.createDiv({ cls: "daily-flow-routine-card-heading" });
     const toggleLabel = heading.createEl("label", { cls: "daily-flow-routine-toggle" });
     const toggle = toggleLabel.createEl("input", { type: "checkbox" });
@@ -225,11 +220,9 @@ export class RoutineManagerModal extends Modal {
         : item);
       void this.persist(next, false);
     });
-
     card.createEl("h3", { text: rule.text });
     card.createDiv({ text: routineScheduleSummary(rule.schedule), cls: "daily-flow-routine-summary" });
     card.createDiv({ text: `Группа: ${rule.group}`, cls: "daily-flow-routine-muted" });
-
     const actions = card.createDiv({ cls: "daily-flow-routine-card-actions" });
     const edit = actions.createEl("button", { text: "Изменить" });
     edit.addEventListener("click", () => this.startEditing(index));
@@ -241,7 +234,6 @@ export class RoutineManagerModal extends Modal {
       this.editingIndex = null;
       this.draft = copy;
       this.editorError = "";
-      this.pendingDeleteId = null;
       this.renderEditor();
     });
     const remove = actions.createEl("button", { text: "Удалить", cls: "mod-warning" });
@@ -267,77 +259,53 @@ export class RoutineManagerModal extends Modal {
   }
 
   private openJson(): void {
-    void this.host.openRoutinesNote()
-      .then(() => this.close())
-      .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        new Notice(`Не удалось открыть файл рутин: ${message}`);
-      });
+    void this.host.openRoutinesNote().then(() => this.close()).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      new Notice(`Не удалось открыть файл рутин: ${message}`);
+    });
   }
 
   private renderEditor(): void {
     const draft = this.draft;
     if (!draft) return;
     this.contentEl.empty();
-
     const top = this.contentEl.createDiv({ cls: "daily-flow-routine-editor-heading" });
     const back = top.createEl("button", { text: "← К списку" });
     back.addEventListener("click", () => this.renderList());
     top.createEl("h2", { text: this.editingIndex === null ? "Новая рутина" : "Изменить рутину" });
 
-    const basics = this.contentEl.createDiv({ cls: "daily-flow-routine-section" });
-    const taskField = createField(basics, "Задача");
+    const basics = this.section("Задача");
+    const taskField = createField(basics, "Текст задачи");
     const task = taskField.createEl("input", { type: "text" });
     task.placeholder = "Например: пропылесосить";
     task.value = draft.text;
-    task.addEventListener("input", () => {
-      draft.text = task.value;
-    });
-
+    task.addEventListener("input", () => { draft.text = task.value; });
     const groupField = createField(basics, "Группа ежедневки");
     const group = groupField.createEl("select");
     this.host.settings.groups.forEach((name) => addOption(group, name, name));
     group.value = draft.group;
-    group.addEventListener("change", () => {
-      draft.group = group.value;
-    });
-
-    const enabledField = basics.createEl("label", { cls: "daily-flow-routine-inline-check" });
-    const enabled = enabledField.createEl("input", { type: "checkbox" });
+    group.addEventListener("change", () => { draft.group = group.value; });
+    const enabledLabel = basics.createEl("label", { cls: "daily-flow-routine-inline-check" });
+    const enabled = enabledLabel.createEl("input", { type: "checkbox" });
     enabled.checked = draft.enabled;
-    enabledField.createSpan({ text: "Рутина включена" });
-    enabled.addEventListener("change", () => {
-      draft.enabled = enabled.checked;
-    });
+    enabledLabel.createSpan({ text: "Рутина включена" });
+    enabled.addEventListener("change", () => { draft.enabled = enabled.checked; });
 
-    const scheduleSection = this.contentEl.createDiv({ cls: "daily-flow-routine-section" });
-    scheduleSection.createEl("h3", { text: "Расписание" });
-    const basisField = createField(
-      scheduleSection,
-      "От чего считать",
-      "Календарь не сдвигается из-за выполнения. Второй режим начинает новый интервал после галочки.",
-    );
-    const basis = basisField.createEl("select");
-    addOption(basis, "calendar", "По календарю");
-    addOption(basis, "completion", "После последнего выполнения");
-    basis.value = draft.schedule.type === "after-completion" ? "completion" : "calendar";
-    basis.addEventListener("change", () => {
-      draft.schedule = basis.value === "completion"
-        ? { type: "after-completion", unit: "month", every: 1, first: today() }
-        : defaultCalendar("week");
+    this.renderTrigger(this.section("1. Событие запуска"), draft.schedule);
+    this.renderWindow(this.section("2. Временная граница"), draft.schedule);
+    const dates = this.section("3. Какие даты подходят");
+    dates.createDiv({
+      text: "Условия можно вкладывать: например, «третья (суббота) месяца» или «(каждый второй месяц) И (третья суббота)».",
+      cls: "daily-flow-routine-hint",
+    });
+    this.renderDateSet(dates, draft.schedule.dates, (set) => {
+      draft.schedule.dates = set;
       this.renderEditor();
     });
-
-    if (draft.schedule.type === "after-completion") {
-      this.renderAfterCompletion(scheduleSection, draft.schedule);
-    } else {
-      this.renderCalendar(scheduleSection, draft.schedule);
-    }
-
+    this.renderSelection(this.section("4. Выбор и жизненный цикл"), draft.schedule);
     this.renderPreview();
-    if (this.editorError) {
-      this.contentEl.createDiv({ text: this.editorError, cls: "daily-flow-routine-error" });
-    }
+
+    if (this.editorError) this.contentEl.createDiv({ text: this.editorError, cls: "daily-flow-routine-error" });
     const actions = this.contentEl.createDiv({ cls: "daily-flow-actions" });
     const cancel = actions.createEl("button", { text: "Отмена" });
     cancel.addEventListener("click", () => this.renderList());
@@ -345,237 +313,252 @@ export class RoutineManagerModal extends Modal {
     save.addEventListener("click", () => void this.saveDraft());
   }
 
-  private renderCalendar(parent: HTMLElement, schedule: Exclude<RoutineSchedule, { type: "after-completion" }>): void {
-    const patternField = createField(parent, "Повторение");
-    const pattern = patternField.createEl("select");
-    addOption(pattern, "dates", "В конкретные даты");
-    addOption(pattern, "day", "Каждые N дней");
-    addOption(pattern, "week", "Каждые N недель");
-    addOption(pattern, "month", "Каждые N месяцев");
-    addOption(pattern, "year", "Каждые N лет");
-    pattern.value = schedule.type === "dates" ? "dates" : schedule.unit;
-    pattern.addEventListener("change", () => {
-      if (!this.draft) return;
-      this.draft.schedule = pattern.value === "dates"
-        ? { type: "dates", dates: [today()] }
-        : defaultCalendar(pattern.value as RoutineIntervalUnit);
+  private section(title: string): HTMLElement {
+    const section = this.contentEl.createDiv({ cls: "daily-flow-routine-section" });
+    section.createEl("h3", { text: title });
+    return section;
+  }
+
+  private renderTrigger(parent: HTMLElement, schedule: RoutineSchedule): void {
+    const field = createField(parent, "Что запускает цепочку");
+    const select = field.createEl("select");
+    addOption(select, "fixed", "Фиксированная начальная дата");
+    addOption(select, "self", "Выполнение предыдущего экземпляра этой рутины");
+    addOption(select, "other", "Выполнение другой рутины");
+    select.value = schedule.trigger.type === "fixed"
+      ? "fixed"
+      : schedule.trigger.routine === "self" ? "self" : "other";
+    select.addEventListener("change", () => {
+      if (select.value === "fixed") schedule.trigger = { type: "fixed", date: today() };
+      else if (select.value === "self") schedule.trigger = { type: "completion", routine: "self", initial: today() };
+      else {
+        const other = this.rules.find((rule) => rule.id !== this.draft?.id)?.id ?? "self";
+        schedule.trigger = { type: "completion", routine: other, initial: today() };
+      }
       this.renderEditor();
     });
 
-    if (schedule.type === "dates") {
-      this.renderSpecificDates(parent, schedule.dates);
+    if (schedule.trigger.type === "fixed") {
+      this.renderDateField(parent, "Начальная дата", schedule.trigger.date, (value) => {
+        if (schedule.trigger.type === "fixed") schedule.trigger.date = value;
+      }, "Это якорь цепочки и ритма; он не обязан сам быть подходящей датой.");
       return;
     }
 
-    const intervalField = createField(parent, "Интервал");
-    const intervalLine = intervalField.createDiv({ cls: "daily-flow-routine-inline" });
-    intervalLine.createSpan({ text: "Каждые" });
-    const every = intervalLine.createEl("input", { type: "number" });
-    every.min = "1";
-    every.max = "1000";
-    every.step = "1";
-    every.value = String(schedule.every);
-    every.addEventListener("input", () => {
-      schedule.every = Number(every.value);
-      this.refreshPreview();
-    });
-    intervalLine.createSpan({ text: UNIT_CHOICES.find((item) => item.value === schedule.unit)?.label ?? "" });
-
-    const range = parent.createDiv({ cls: "daily-flow-routine-range" });
-    this.renderDateField(range, "Начинать с", schedule.from, (value) => {
-      schedule.from = value;
-    });
-    this.renderDateField(range, "Закончить после (необязательно)", schedule.until ?? "", (value) => {
-      if (value) schedule.until = value;
-      else delete schedule.until;
-    });
-
-    if (schedule.unit === "week") this.renderWeekdays(parent, schedule);
-    if (schedule.unit === "month" || schedule.unit === "year") {
-      if (schedule.unit === "year") this.renderMonths(parent, schedule);
-      this.renderMonthlySelectors(parent, schedule);
+    if (schedule.trigger.routine !== "self") {
+      const currentSource = schedule.trigger.routine;
+      const source = createField(parent, "Какая рутина служит источником");
+      const sourceSelect = source.createEl("select");
+      this.rules.filter((rule) => rule.id !== this.draft?.id).forEach((rule) => (
+        addOption(sourceSelect, rule.id, `${rule.text} (${rule.id})`)
+      ));
+      if (!Array.from(sourceSelect.options).some((option) => option.value === currentSource)) {
+        addOption(sourceSelect, currentSource, currentSource);
+      }
+      sourceSelect.value = currentSource;
+      sourceSelect.addEventListener("change", () => {
+        if (schedule.trigger.type === "completion") schedule.trigger.routine = sourceSelect.value;
+        this.refreshPreview();
+      });
     }
+    this.renderDateField(
+      parent,
+      "Первый срок, пока события ещё не было",
+      schedule.trigger.initial ?? "",
+      (value) => {
+        if (schedule.trigger.type !== "completion") return;
+        if (value) schedule.trigger.initial = value;
+        else delete schedule.trigger.initial;
+      },
+      "Необязательно. Это готовый первый срок; минимальная задержка к нему не прибавляется.",
+    );
   }
 
-  private renderSpecificDates(parent: HTMLElement, dates: readonly string[]): void {
-    const field = createField(
-      parent,
-      "Даты",
-      "Каждая дата создаёт один экземпляр. После выполнения она не повторяется.",
-    );
-    dates.forEach((date, index) => {
-      const row = field.createDiv({ cls: "daily-flow-routine-date-row" });
-      const input = row.createEl("input", { type: "date" });
-      input.value = date;
-      input.addEventListener("input", () => {
-        if (this.draft?.schedule.type === "dates") {
-          this.draft.schedule.dates[index] = input.value;
-          this.refreshPreview();
-        }
-      });
-      const remove = row.createEl("button", { text: "Убрать" });
-      remove.addEventListener("click", () => {
-        if (this.draft?.schedule.type !== "dates") return;
-        this.draft.schedule.dates.splice(index, 1);
-        this.renderEditor();
-      });
-    });
-    const add = field.createEl("button", { text: "+ Добавить дату" });
-    add.addEventListener("click", () => {
-      if (this.draft?.schedule.type !== "dates") return;
-      this.draft.schedule.dates.push(today());
-      this.renderEditor();
-    });
-  }
-
-  private renderAfterCompletion(
-    parent: HTMLElement,
-    schedule: Extract<RoutineSchedule, { type: "after-completion" }>,
-  ): void {
-    const intervalField = createField(
-      parent,
-      "Новый экземпляр",
-      "Пока предыдущая задача не выполнена, Daily Flow не создаёт ещё одну.",
-    );
-    const line = intervalField.createDiv({ cls: "daily-flow-routine-inline" });
-    line.createSpan({ text: "Через" });
-    const every = line.createEl("input", { type: "number" });
-    every.min = "1";
-    every.max = "1000";
-    every.step = "1";
-    every.value = String(schedule.every);
-    every.addEventListener("input", () => {
-      schedule.every = Number(every.value);
+  private renderWindow(parent: HTMLElement, schedule: RoutineSchedule): void {
+    const offset = schedule.window.notBefore ?? { value: 0, unit: "day" as const };
+    schedule.window.notBefore = offset;
+    const field = createField(parent, "Не раньше чем после события");
+    const line = field.createDiv({ cls: "daily-flow-routine-inline" });
+    const amount = line.createEl("input", { type: "number" });
+    amount.min = "0";
+    amount.max = "1000";
+    amount.step = "1";
+    amount.value = String(offset.value);
+    amount.addEventListener("input", () => {
+      offset.value = Number(amount.value);
       this.refreshPreview();
     });
     const unit = line.createEl("select");
     UNIT_CHOICES.forEach((item) => addOption(unit, item.value, item.label));
-    unit.value = schedule.unit;
+    unit.value = offset.unit;
     unit.addEventListener("change", () => {
-      schedule.unit = unit.value as RoutineIntervalUnit;
-      this.renderEditor();
-    });
-    line.createSpan({ text: "после выполнения" });
-
-    this.renderDateField(
-      parent,
-      "Первый раз",
-      schedule.first,
-      (value) => {
-        schedule.first = value;
-      },
-      "Если выполнений ещё не было, рутина впервые станет положена в эту дату.",
-    );
-  }
-
-  private renderDateField(
-    parent: HTMLElement,
-    label: string,
-    value: string,
-    onInput: (value: string) => void,
-    description?: string,
-  ): void {
-    const field = createField(parent, label, description);
-    const input = field.createEl("input", { type: "date" });
-    input.value = value;
-    input.addEventListener("input", () => {
-      onInput(input.value);
+      offset.unit = unit.value as RoutineIntervalUnit;
       this.refreshPreview();
     });
+    this.renderDateField(parent, "Абсолютная конечная дата", schedule.window.until ?? "", (value) => {
+      if (value) schedule.window.until = value;
+      else delete schedule.window.until;
+    }, "Необязательно; после этой даты цепочка больше ничего не создаёт.");
   }
 
-  private renderWeekdays(parent: HTMLElement, schedule: RoutineCalendarSchedule): void {
-    const field = createField(parent, "В какие дни недели");
-    this.renderChoiceGrid(field, WEEKDAY_CHOICES, schedule.weekdays ?? [], (value) => {
-      const selected = new Set(schedule.weekdays ?? []);
-      if (selected.has(value)) selected.delete(value);
-      else selected.add(value);
-      schedule.weekdays = [...selected];
-    });
-  }
-
-  private renderMonths(parent: HTMLElement, schedule: RoutineCalendarSchedule): void {
-    const field = createField(parent, "В какие месяцы");
-    const choices = MONTH_CHOICES.map((label, index) => ({ value: index + 1, label }));
-    this.renderChoiceGrid(field, choices, schedule.months ?? [], (value) => {
-      const selected = new Set(schedule.months ?? []);
-      if (selected.has(value)) selected.delete(value);
-      else selected.add(value);
-      schedule.months = [...selected].sort((left, right) => left - right);
-    });
-  }
-
-  private renderMonthlySelectors(parent: HTMLElement, schedule: RoutineCalendarSchedule): void {
-    const days = createField(
-      parent,
-      "По числам месяца",
-      "Можно выбрать несколько чисел. «Последний» всегда означает реальный последний день месяца.",
-    );
-    const dayChoices = Array.from({ length: 31 }, (_, index) => ({
-      value: index + 1,
-      label: String(index + 1),
-    }));
-    dayChoices.push({ value: -1, label: "Последний" });
-    this.renderChoiceGrid(days, dayChoices, schedule.monthDays ?? [], (value) => {
-      const selected = new Set(schedule.monthDays ?? []);
-      if (selected.has(value)) selected.delete(value);
-      else selected.add(value);
-      schedule.monthDays = [...selected].sort((left, right) => left - right);
-    }, "is-compact");
-
-    const ordinalField = createField(
-      parent,
-      "По дню недели внутри месяца",
-      "Например: «Третий» + «Сб» — третья суббота месяца. Условия складываются с выбранными числами.",
-    );
-    const selectors = schedule.ordinalWeekdays ?? [];
-    const ordinals = [...new Set(selectors.map((selector) => selector.ordinal))];
-    ordinals.forEach((ordinal) => this.renderOrdinalRow(ordinalField, schedule, ordinal));
-    const add = ordinalField.createEl("button", { text: "+ Добавить условие" });
-    add.addEventListener("click", () => {
-      const used = new Set((schedule.ordinalWeekdays ?? []).map((item) => item.ordinal));
-      const ordinal = ORDINAL_CHOICES.find((item) => !used.has(item.value))?.value ?? 1;
-      schedule.ordinalWeekdays = [
-        ...(schedule.ordinalWeekdays ?? []),
-        { ordinal, weekday: CalendarDate.today().weekdayIndex() },
-      ];
-      this.renderEditor();
-    });
-  }
-
-  private renderOrdinalRow(
-    parent: HTMLElement,
-    schedule: RoutineCalendarSchedule,
-    ordinal: number,
-  ): void {
-    const row = parent.createDiv({ cls: "daily-flow-routine-ordinal" });
-    const select = row.createEl("select");
-    ORDINAL_CHOICES.forEach((item) => addOption(select, String(item.value), item.label));
-    select.value = String(ordinal);
+  private renderSelection(parent: HTMLElement, schedule: RoutineSchedule): void {
+    const selection = createField(parent, "После границы взять");
+    const select = selection.createEl("select");
+    addOption(select, "first", "Только первую подходящую дату");
+    addOption(select, "all", "Все подходящие даты");
+    select.value = schedule.select.type;
     select.addEventListener("change", () => {
-      const nextOrdinal = Number(select.value);
-      schedule.ordinalWeekdays = (schedule.ordinalWeekdays ?? []).map((selector) => (
-        selector.ordinal === ordinal ? { ...selector, ordinal: nextOrdinal } : selector
-      )).filter((selector, index, all) => all.findIndex((candidate) => (
-        candidate.ordinal === selector.ordinal && candidate.weekday === selector.weekday
-      )) === index);
+      schedule.select.type = select.value as "first" | "all";
       this.renderEditor();
     });
+    if (schedule.select.type === "first") {
+      const catchUpLabel = parent.createEl("label", { cls: "daily-flow-routine-inline-check" });
+      const catchUp = catchUpLabel.createEl("input", { type: "checkbox" });
+      catchUp.checked = schedule.lifecycle.catchUp;
+      catchUpLabel.createSpan({ text: "Догонять пропущенный срок при следующем открытии ежедневки" });
+      catchUp.addEventListener("change", () => { schedule.lifecycle.catchUp = catchUp.checked; });
+    }
+    const overlap = createField(parent, "Если экземпляр ещё не выполнен");
+    const overlapSelect = overlap.createEl("select");
+    addOption(overlapSelect, "single-open", "Не создавать следующий");
+    addOption(overlapSelect, "allow", "Разрешать несколько открытых экземпляров");
+    overlapSelect.value = schedule.lifecycle.overlap;
+    overlapSelect.addEventListener("change", () => {
+      schedule.lifecycle.overlap = overlapSelect.value as "allow" | "single-open";
+    });
+  }
 
-    const choices = row.createDiv({ cls: "daily-flow-routine-ordinal-days" });
-    this.renderChoiceGrid(choices, WEEKDAY_CHOICES, selectedValues(schedule.ordinalWeekdays ?? [], ordinal), (weekday) => {
-      const existing = schedule.ordinalWeekdays ?? [];
-      const hasValue = existing.some((item) => item.ordinal === ordinal && item.weekday === weekday);
-      schedule.ordinalWeekdays = hasValue
-        ? existing.filter((item) => item.ordinal !== ordinal || item.weekday !== weekday)
-        : [...existing, { ordinal, weekday }];
+  private renderDateSet(
+    parent: HTMLElement,
+    set: RoutineDateSet,
+    replace: (set: RoutineDateSet) => void,
+    depth = 0,
+  ): void {
+    const node = parent.createDiv({ cls: `daily-flow-routine-condition depth-${Math.min(depth, 3)}` });
+    const typeField = createField(node, depth ? "Вложенное условие" : "Тип условия");
+    const type = typeField.createEl("select");
+    SET_CHOICES.forEach((item) => addOption(type, item.value, item.label));
+    type.value = set.type;
+    type.addEventListener("change", () => replace(defaultSet(type.value as RoutineDateSet["type"])));
+
+    if (set.type === "dates") this.renderSpecificDates(node, set);
+    else if (set.type === "field") this.renderFieldSet(node, set);
+    else if (set.type === "cadence") this.renderCadence(node, set);
+    else if (set.type === "ordinal") {
+      const line = createField(node, "Позиция внутри периода").createDiv({ cls: "daily-flow-routine-inline" });
+      const ordinal = line.createEl("input", { type: "number" });
+      ordinal.min = "1";
+      ordinal.max = "366";
+      ordinal.value = String(set.ordinal);
+      ordinal.addEventListener("input", () => { set.ordinal = Number(ordinal.value); this.refreshPreview(); });
+      const direction = line.createEl("select");
+      addOption(direction, "from-start", "по счёту от начала");
+      addOption(direction, "from-end", "по счёту от конца");
+      direction.value = set.direction;
+      direction.addEventListener("change", () => {
+        set.direction = direction.value as "from-start" | "from-end";
+        this.refreshPreview();
+      });
+      const within = line.createEl("select");
+      addOption(within, "week", "недели");
+      addOption(within, "month", "месяца");
+      addOption(within, "year", "года");
+      within.value = set.within;
+      within.addEventListener("change", () => {
+        set.within = within.value as "week" | "month" | "year";
+        this.refreshPreview();
+      });
+      const inner = createField(node, "Среди каких дат");
+      this.renderDateSet(inner, set.set, (next) => { set.set = next; this.renderEditor(); }, depth + 1);
+    } else if (set.type === "all-of" || set.type === "any-of") {
+      const heading = set.type === "all-of" ? "Должны выполниться все условия" : "Достаточно любого условия";
+      const list = createField(node, heading);
+      set.sets.forEach((child, index) => {
+        const row = list.createDiv({ cls: "daily-flow-routine-condition-row" });
+        this.renderDateSet(row, child, (next) => { set.sets[index] = next; this.renderEditor(); }, depth + 1);
+        const remove = row.createEl("button", { text: "Убрать условие" });
+        remove.addEventListener("click", () => { set.sets.splice(index, 1); this.renderEditor(); });
+      });
+      const add = list.createEl("button", { text: "+ Добавить условие" });
+      add.addEventListener("click", () => { set.sets.push({ type: "all" }); this.renderEditor(); });
+    } else if (set.type === "except") {
+      const base = createField(node, "Подходят");
+      this.renderDateSet(base, set.base, (next) => { set.base = next; this.renderEditor(); }, depth + 1);
+      const exclude = createField(node, "Но исключить");
+      this.renderDateSet(exclude, set.exclude, (next) => { set.exclude = next; this.renderEditor(); }, depth + 1);
+    }
+  }
+
+  private renderSpecificDates(parent: HTMLElement, set: Extract<RoutineDateSet, { type: "dates" }>): void {
+    const field = createField(parent, "Даты");
+    set.dates.forEach((date, index) => {
+      const row = field.createDiv({ cls: "daily-flow-routine-date-row" });
+      const input = row.createEl("input", { type: "date" });
+      input.value = date;
+      input.addEventListener("input", () => { set.dates[index] = input.value; this.refreshPreview(); });
+      const remove = row.createEl("button", { text: "Убрать" });
+      remove.addEventListener("click", () => { set.dates.splice(index, 1); this.renderEditor(); });
     });
-    const remove = row.createEl("button", { text: "Убрать" });
-    remove.addEventListener("click", () => {
-      schedule.ordinalWeekdays = (schedule.ordinalWeekdays ?? [])
-        .filter((selector) => selector.ordinal !== ordinal);
+    const add = field.createEl("button", { text: "+ Добавить дату" });
+    add.addEventListener("click", () => { set.dates.push(today()); this.renderEditor(); });
+  }
+
+  private renderFieldSet(parent: HTMLElement, set: Extract<RoutineDateSet, { type: "field" }>): void {
+    const field = createField(parent, "Календарное поле");
+    const select = field.createEl("select");
+    FIELD_CHOICES.forEach((item) => addOption(select, item.value, item.label));
+    select.value = set.field;
+    select.addEventListener("change", () => {
+      set.field = select.value as RoutineDateField;
+      set.values = set.field === "weekday" ? [6] : [1];
       this.renderEditor();
     });
+    const values = createField(parent, "Допустимые значения");
+    if (set.field === "weekday") {
+      this.renderChoiceGrid(values, WEEKDAY_CHOICES, set.values, (value) => this.toggleValue(set.values, value));
+    } else if (set.field === "month-of-year") {
+      this.renderChoiceGrid(values, MONTH_CHOICES, set.values, (value) => this.toggleValue(set.values, value));
+    } else if (set.field === "quarter") {
+      this.renderChoiceGrid(values, [1, 2, 3, 4].map((value) => ({ value, label: String(value) })), set.values, (value) => this.toggleValue(set.values, value));
+    } else {
+      const input = values.createEl("input", { type: "text" });
+      input.placeholder = "Например: 1, 15, 31";
+      input.value = set.values.join(", ");
+      input.addEventListener("input", () => { set.values = parseNumbers(input.value); this.refreshPreview(); });
+    }
+  }
+
+  private renderCadence(parent: HTMLElement, set: Extract<RoutineDateSet, { type: "cadence" }>): void {
+    const field = createField(parent, "Ритм", "Проверяется номер календарного дня, недели, месяца или года относительно якоря.");
+    const line = field.createDiv({ cls: "daily-flow-routine-inline" });
+    line.createSpan({ text: "Каждые" });
+    const every = line.createEl("input", { type: "number" });
+    every.min = "1";
+    every.max = "1000";
+    every.value = String(set.every);
+    every.addEventListener("input", () => { set.every = Number(every.value); this.refreshPreview(); });
+    const unit = line.createEl("select");
+    UNIT_CHOICES.forEach((item) => addOption(unit, item.value, item.label));
+    unit.value = set.unit;
+    unit.addEventListener("change", () => { set.unit = unit.value as RoutineIntervalUnit; this.refreshPreview(); });
+    const anchor = createField(parent, "Якорь ритма");
+    const mode = anchor.createEl("select");
+    addOption(mode, "trigger", "Дата события запуска");
+    addOption(mode, "fixed", "Отдельная фиксированная дата");
+    mode.value = set.anchor === "trigger" ? "trigger" : "fixed";
+    mode.addEventListener("change", () => { set.anchor = mode.value === "trigger" ? "trigger" : today(); this.renderEditor(); });
+    if (set.anchor !== "trigger") {
+      const input = anchor.createEl("input", { type: "date" });
+      input.value = set.anchor;
+      input.addEventListener("input", () => { set.anchor = input.value; this.refreshPreview(); });
+    }
+  }
+
+  private toggleValue(values: number[], value: number): void {
+    const index = values.indexOf(value);
+    if (index >= 0) values.splice(index, 1);
+    else values.push(value);
+    values.sort((left, right) => left - right);
   }
 
   private renderChoiceGrid(
@@ -583,9 +566,8 @@ export class RoutineManagerModal extends Modal {
     choices: readonly { value: number; label: string }[],
     selected: readonly number[],
     onToggle: (value: number) => void,
-    extraClass = "",
   ): void {
-    const grid = parent.createDiv({ cls: `daily-flow-routine-choice-grid ${extraClass}` });
+    const grid = parent.createDiv({ cls: "daily-flow-routine-choice-grid" });
     choices.forEach((choice) => {
       const label = grid.createEl("label", { cls: "daily-flow-routine-choice-chip" });
       const input = label.createEl("input", { type: "checkbox" });
@@ -600,46 +582,61 @@ export class RoutineManagerModal extends Modal {
     });
   }
 
+  private renderDateField(
+    parent: HTMLElement,
+    label: string,
+    value: string,
+    onInput: (value: string) => void,
+    description?: string,
+  ): void {
+    const field = createField(parent, label, description);
+    const input = field.createEl("input", { type: "date" });
+    input.value = value;
+    input.addEventListener("input", () => { onInput(input.value); this.refreshPreview(); });
+  }
+
+  private previewLines(schedule: RoutineSchedule): string[] {
+    if (schedule.trigger.type === "fixed") {
+      const dates = nextRoutineDates(schedule, CalendarDate.today(), 6);
+      return [dates.length
+        ? `Ближайшие даты: ${dates.map((date) => date.formatIso()).join(", ")}`
+        : "Будущих дат с текущими условиями не найдено."];
+    }
+    const lines: string[] = [];
+    if (schedule.trigger.initial) {
+      const initial = CalendarDate.parseIso(schedule.trigger.initial);
+      if (initial) {
+        const dates = datesForTrigger(schedule, initial, 6, true);
+        lines.push(dates.length ? `Первый срок: ${dates.map((date) => date.formatIso()).join(", ")}` : "Первый срок не найден.");
+      }
+    }
+    const hypothetical = CalendarDate.today();
+    const next = datesForTrigger(schedule, hypothetical, 6);
+    lines.push(next.length
+      ? `Если событие произойдёт сегодня: ${next.map((date) => date.formatIso()).join(", ")}`
+      : "Если событие произойдёт сегодня, подходящая дата не найдена.");
+    return lines;
+  }
+
   private renderPreview(): void {
     const draft = this.draft;
     if (!draft) return;
     const preview = this.contentEl.createDiv({ cls: "daily-flow-routine-preview" });
     preview.dataset.preview = "routine";
-    preview.createEl("h3", { text: "Как это будет работать" });
-    preview.createDiv({ text: routineScheduleSummary(draft.schedule) });
-    if (draft.schedule.type === "after-completion") {
-      preview.createDiv({
-        text: `Без истории выполнения первый экземпляр: ${draft.schedule.first}. Затем отсчёт начинается заново от даты галочки.`,
-        cls: "daily-flow-routine-muted",
-      });
-      return;
-    }
-    const dates = nextRoutineDates(draft.schedule, CalendarDate.today(), 6);
-    preview.createDiv({
-      text: dates.length
-        ? `Ближайшие даты: ${dates.map((date) => date.formatIso()).join(", ")}`
-        : "Будущих дат с текущими условиями не найдено.",
-      cls: "daily-flow-routine-muted",
-    });
+    this.fillPreview(preview, draft.schedule);
+  }
+
+  private fillPreview(parent: HTMLElement, schedule: RoutineSchedule): void {
+    parent.createEl("h3", { text: "Как это будет работать" });
+    parent.createDiv({ text: routineScheduleSummary(schedule) });
+    this.previewLines(schedule).forEach((line) => parent.createDiv({ text: line, cls: "daily-flow-routine-muted" }));
   }
 
   private refreshPreview(): void {
-    const replacement = this.contentEl.querySelector<HTMLElement>("[data-preview='routine']");
-    if (!replacement) return;
-    replacement.empty();
-    const draft = this.draft;
-    if (!draft) return;
-    replacement.createEl("h3", { text: "Как это будет работать" });
-    replacement.createDiv({ text: routineScheduleSummary(draft.schedule) });
-    if (draft.schedule.type !== "after-completion") {
-      const dates = nextRoutineDates(draft.schedule, CalendarDate.today(), 6);
-      replacement.createDiv({
-        text: dates.length
-          ? `Ближайшие даты: ${dates.map((date) => date.formatIso()).join(", ")}`
-          : "Будущих дат с текущими условиями не найдено.",
-        cls: "daily-flow-routine-muted",
-      });
-    }
+    const preview = this.contentEl.querySelector<HTMLElement>("[data-preview='routine']");
+    if (!preview || !this.draft) return;
+    preview.empty();
+    this.fillPreview(preview, this.draft.schedule);
   }
 
   private async saveDraft(): Promise<void> {
@@ -647,19 +644,16 @@ export class RoutineManagerModal extends Modal {
     if (!draft) return;
     const parsed = parseRoutineRule(draft, this.host.settings.groups);
     if (!parsed.rule) {
-      this.editorError = `Не удалось сохранить: ${parsed.error ?? "проверь расписание"}.`;
+      this.editorError = `Не удалось сохранить: ${parsed.error ?? "проверь условия"}.`;
       this.renderEditor();
       return;
     }
-    const duplicate = this.rules.some((rule, index) => (
-      index !== this.editingIndex && rule.id === parsed.rule?.id
-    ));
+    const duplicate = this.rules.some((rule, index) => index !== this.editingIndex && rule.id === parsed.rule?.id);
     if (duplicate) {
       this.editorError = "Не удалось сохранить: внутренний id уже используется.";
       this.renderEditor();
       return;
     }
-
     const next = [...this.rules];
     if (this.editingIndex === null) next.push(parsed.rule);
     else next[this.editingIndex] = parsed.rule;
@@ -679,9 +673,7 @@ export class RoutineManagerModal extends Modal {
       if (this.draft) {
         this.editorError = `Не удалось записать файл: ${message}`;
         this.renderEditor();
-      } else {
-        this.renderList();
-      }
+      } else this.renderList();
     }
   }
 }
