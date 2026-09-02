@@ -1,5 +1,6 @@
 import { CalendarDate } from "./calendar-date";
 import { dateSetMatches, nextDateSetMatches } from "./date-set";
+import { localeMonthLabels, localeWeekdayLabels } from "./locale";
 import type {
   RoutineDateField,
   RoutineDateSet,
@@ -9,12 +10,6 @@ import type {
   RoutineSchedule,
   RoutineTrigger,
 } from "./types";
-
-const WEEKDAYS = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
-const MONTHS = [
-  "янв", "фев", "мар", "апр", "май", "июн",
-  "июл", "авг", "сен", "окт", "ноя", "дек",
-];
 
 const DATE_FIELDS: readonly RoutineDateField[] = [
   "weekday",
@@ -346,19 +341,19 @@ export const parseRoutineRule = (
   groups: readonly string[],
 ): RoutineRuleParseResult => {
   if (!isRecord(value) || !isRecord(value.schedule)) {
-    return { rule: null, error: "ожидался объект с расписанием" };
+    return { rule: null, error: "expected an object with a schedule" };
   }
   const id = typeof value.id === "string" ? value.id.trim() : "";
   const text = typeof value.text === "string" ? value.text.trim() : "";
   const group = groups.find((candidate) => (
     candidate.toLocaleLowerCase() === String(value.group).trim().toLocaleLowerCase()
   ));
-  if (!id) return { rule: null, error: "не указан id" };
-  if (!validRoutineId(id)) return { rule: null, error: `у ${id} недопустимый id` };
-  if (!text) return { rule: null, error: `у ${id} не указан текст` };
-  if (!group) return { rule: null, error: `у ${id} неизвестная группа` };
+  if (!id) return { rule: null, error: "missing id" };
+  if (!validRoutineId(id)) return { rule: null, error: `${id} has an invalid id` };
+  if (!text) return { rule: null, error: `${id} has no task text` };
+  if (!group) return { rule: null, error: `${id} uses an unknown group` };
   const schedule = parseSchedule(value.schedule);
-  if (!schedule) return { rule: null, error: `у ${id} некорректное расписание` };
+  if (!schedule) return { rule: null, error: `${id} has an invalid schedule` };
   return {
     rule: {
       id,
@@ -440,69 +435,61 @@ export const nextRoutineDates = (
   return nextDateSetMatches(schedule.dates, triggerDate, start, until, limit);
 };
 
-const plural = (value: number, forms: readonly [string, string, string]): string => {
-  const remainder100 = value % 100;
-  const remainder10 = value % 10;
-  if (remainder100 >= 11 && remainder100 <= 14) return forms[2];
-  if (remainder10 === 1) return forms[0];
-  if (remainder10 >= 2 && remainder10 <= 4) return forms[1];
-  return forms[2];
-};
-
 const intervalLabel = (every: number, unit: RoutineIntervalUnit): string => {
-  const forms: Record<RoutineIntervalUnit, readonly [string, string, string]> = {
-    day: ["день", "дня", "дней"],
-    week: ["неделю", "недели", "недель"],
-    month: ["месяц", "месяца", "месяцев"],
-    year: ["год", "года", "лет"],
+  const labels: Record<RoutineIntervalUnit, string> = {
+    day: "day",
+    week: "week",
+    month: "month",
+    year: "year",
   };
-  return `${every} ${plural(every, forms[unit])}`;
+  return `${every} ${labels[unit]}${every === 1 ? "" : "s"}`;
 };
 
-const dateSetSummary = (set: RoutineDateSet): string => {
-  if (set.type === "all") return "любой день";
-  if (set.type === "dates") return `даты ${set.dates.join(", ")}`;
+const dateSetSummary = (set: RoutineDateSet, locale: string): string => {
+  const weekdays = localeWeekdayLabels(locale);
+  const months = localeMonthLabels(locale);
+  if (set.type === "all") return "any date";
+  if (set.type === "dates") return `dates ${set.dates.join(", ")}`;
   if (set.type === "field") {
-    if (set.field === "weekday") return set.values.map((item) => WEEKDAYS[item] ?? item).join(", ");
-    if (set.field === "month-of-year") return set.values.map((item) => MONTHS[item - 1] ?? item).join(", ");
+    if (set.field === "weekday") return set.values.map((item) => weekdays[item] ?? item).join(", ");
+    if (set.field === "month-of-year") return set.values.map((item) => months[item - 1] ?? item).join(", ");
     const labels: Record<Exclude<RoutineDateField, "weekday" | "month-of-year">, string> = {
-      "day-of-month": "дни месяца",
-      year: "годы",
-      "day-of-year": "дни года",
-      "iso-week": "ISO-недели",
-      "iso-week-year": "ISO-годы",
-      "week-of-month": "недели месяца",
-      quarter: "кварталы",
+      "day-of-month": "days of month",
+      year: "years",
+      "day-of-year": "days of year",
+      "iso-week": "ISO weeks",
+      "iso-week-year": "ISO week-years",
+      "week-of-month": "weeks of month",
+      quarter: "quarters",
     };
     return `${labels[set.field]} ${set.values.join(", ")}`;
   }
   if (set.type === "cadence") {
-    const anchor = set.anchor === "trigger" ? "от триггера" : `от ${set.anchor}`;
-    return `каждые ${intervalLabel(set.every, set.unit)} (${anchor})`;
+    const anchor = set.anchor === "trigger" ? "from trigger" : `from ${set.anchor}`;
+    return `every ${intervalLabel(set.every, set.unit)} (${anchor})`;
   }
   if (set.type === "ordinal") {
-    const direction = set.direction === "from-start" ? `${set.ordinal}-й` : `${set.ordinal}-й с конца`;
-    const within = set.within === "week" ? "недели" : set.within === "month" ? "месяца" : "года";
-    return `${direction} подходящий день ${within}: ${dateSetSummary(set.set)}`;
+    const direction = set.direction === "from-start" ? `#${set.ordinal}` : `#${set.ordinal} from end`;
+    return `${direction} matching date within ${set.within}: ${dateSetSummary(set.set, locale)}`;
   }
-  if (set.type === "except") return `${dateSetSummary(set.base)}, кроме ${dateSetSummary(set.exclude)}`;
-  const glue = set.type === "all-of" ? " и " : " или ";
-  return set.sets.map((item) => `(${dateSetSummary(item)})`).join(glue);
+  if (set.type === "except") return `${dateSetSummary(set.base, locale)}, except ${dateSetSummary(set.exclude, locale)}`;
+  const glue = set.type === "all-of" ? " and " : " or ";
+  return set.sets.map((item) => `(${dateSetSummary(item, locale)})`).join(glue);
 };
 
-export const routineScheduleSummary = (schedule: RoutineSchedule): string => {
+export const routineScheduleSummary = (schedule: RoutineSchedule, locale = "en"): string => {
   const trigger = schedule.trigger.type === "fixed"
-    ? `От даты ${schedule.trigger.date}`
+    ? `From ${schedule.trigger.date}`
     : schedule.trigger.routine === "self"
-      ? "После выполнения этой рутины"
-      : `После выполнения ${schedule.trigger.routine}`;
+      ? "After this routine is completed"
+      : `After ${schedule.trigger.routine} is completed`;
   const offset = schedule.window.notBefore
-    ? ` · не ранее чем через ${intervalLabel(schedule.window.notBefore.value, schedule.window.notBefore.unit)}`
+    ? ` · no earlier than ${intervalLabel(schedule.window.notBefore.value, schedule.window.notBefore.unit)} later`
     : "";
-  const selection = schedule.select.type === "first" ? "первый подходящий" : "все подходящие";
+  const selection = schedule.select.type === "first" ? "first matching" : "all matching";
   const initial = schedule.trigger.type === "completion" && schedule.trigger.initial
-    ? ` · впервые ${schedule.trigger.initial}`
+    ? ` · initial ${schedule.trigger.initial}`
     : "";
-  const until = schedule.window.until ? ` · до ${schedule.window.until}` : "";
-  return `${trigger}${offset} · ${selection}: ${dateSetSummary(schedule.dates)}${initial}${until}`;
+  const until = schedule.window.until ? ` · until ${schedule.window.until}` : "";
+  return `${trigger}${offset} · ${selection}: ${dateSetSummary(schedule.dates, locale)}${initial}${until}`;
 };

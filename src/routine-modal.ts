@@ -1,6 +1,7 @@
 import { App, Modal, Notice } from "obsidian";
 
 import { CalendarDate } from "./calendar-date";
+import { localeMonthLabels, localeWeekdayLabels } from "./locale";
 import {
   datesForTrigger,
   nextRoutineDates,
@@ -15,50 +16,38 @@ import type {
   RoutineSchedule,
 } from "./types";
 
-const WEEKDAY_CHOICES = [
-  { value: 1, label: "Пн" }, { value: 2, label: "Вт" },
-  { value: 3, label: "Ср" }, { value: 4, label: "Чт" },
-  { value: 5, label: "Пт" }, { value: 6, label: "Сб" },
-  { value: 0, label: "Вс" },
-];
-
-const MONTH_CHOICES = [
-  "Янв", "Фев", "Мар", "Апр", "Май", "Июн",
-  "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек",
-].map((label, index) => ({ value: index + 1, label }));
-
 const UNIT_CHOICES: Array<{ value: RoutineIntervalUnit; label: string }> = [
-  { value: "day", label: "дней" },
-  { value: "week", label: "недель" },
-  { value: "month", label: "месяцев" },
-  { value: "year", label: "лет" },
+  { value: "day", label: "days" },
+  { value: "week", label: "weeks" },
+  { value: "month", label: "months" },
+  { value: "year", label: "years" },
 ];
 
 const FIELD_CHOICES: Array<{ value: RoutineDateField; label: string }> = [
-  { value: "weekday", label: "День недели" },
-  { value: "day-of-month", label: "Число месяца" },
-  { value: "month-of-year", label: "Месяц года" },
-  { value: "year", label: "Год" },
-  { value: "day-of-year", label: "Номер дня в году" },
-  { value: "iso-week", label: "Номер ISO-недели" },
-  { value: "iso-week-year", label: "Год ISO-недели" },
-  { value: "week-of-month", label: "Номер недели месяца" },
-  { value: "quarter", label: "Квартал" },
+  { value: "weekday", label: "Weekday" },
+  { value: "day-of-month", label: "Day of month" },
+  { value: "month-of-year", label: "Month of year" },
+  { value: "year", label: "Year" },
+  { value: "day-of-year", label: "Day of year" },
+  { value: "iso-week", label: "ISO week number" },
+  { value: "iso-week-year", label: "ISO week-year" },
+  { value: "week-of-month", label: "Week of month" },
+  { value: "quarter", label: "Quarter" },
 ];
 
 const SET_CHOICES: Array<{ value: RoutineDateSet["type"]; label: string }> = [
-  { value: "all", label: "Любая дата" },
-  { value: "field", label: "Значение календарного поля" },
-  { value: "dates", label: "Конкретные даты" },
-  { value: "cadence", label: "Каждые N дней / недель / месяцев / лет" },
-  { value: "ordinal", label: "N-й подходящий день внутри периода" },
-  { value: "all-of", label: "Все условия одновременно (И)" },
-  { value: "any-of", label: "Хотя бы одно условие (ИЛИ)" },
-  { value: "except", label: "Условие с исключением" },
+  { value: "all", label: "Any date" },
+  { value: "field", label: "Calendar field value" },
+  { value: "dates", label: "Specific dates" },
+  { value: "cadence", label: "Every N days / weeks / months / years" },
+  { value: "ordinal", label: "N-th matching date within a period" },
+  { value: "all-of", label: "All conditions (AND)" },
+  { value: "any-of", label: "Any condition (OR)" },
+  { value: "except", label: "Condition with exclusions" },
 ];
 
 export interface RoutineManagerHost {
-  settings: { groups: string[] };
+  settings: { groups: string[]; locale: string };
   loadRoutineRulesForEditor(): Promise<RoutineRule[]>;
   saveRoutineRulesFromEditor(rules: readonly RoutineRule[]): Promise<void>;
   openRoutinesNote(): Promise<void>;
@@ -142,6 +131,19 @@ export class RoutineManagerModal extends Modal {
     super(app);
   }
 
+  private weekdayChoices(): Array<{ value: number; label: string }> {
+    const labels = localeWeekdayLabels(this.host.settings.locale);
+    return [1, 2, 3, 4, 5, 6, 0].map((value) => ({
+      value,
+      label: labels[value] ?? String(value),
+    }));
+  }
+
+  private monthChoices(): Array<{ value: number; label: string }> {
+    return localeMonthLabels(this.host.settings.locale)
+      .map((label, index) => ({ value: index + 1, label }));
+  }
+
   onOpen(): void {
     this.modalEl.addClass("daily-flow-routines-modal");
     this.renderLoading();
@@ -154,8 +156,8 @@ export class RoutineManagerModal extends Modal {
 
   private renderLoading(): void {
     this.contentEl.empty();
-    this.contentEl.createEl("h2", { text: "Рутины" });
-    this.contentEl.createEl("p", { text: "Загружаю правила…", cls: "daily-flow-routine-muted" });
+    this.contentEl.createEl("h2", { text: "Routines" });
+    this.contentEl.createEl("p", { text: "Loading rules…", cls: "daily-flow-routine-muted" });
   }
 
   private async load(): Promise<void> {
@@ -170,13 +172,13 @@ export class RoutineManagerModal extends Modal {
 
   private renderLoadError(message: string): void {
     this.contentEl.empty();
-    this.contentEl.createEl("h2", { text: "Рутины" });
+    this.contentEl.createEl("h2", { text: "Routines" });
     this.contentEl.createDiv({
-      text: `Редактор не открыл файл, чтобы случайно не потерять данные: ${message}`,
+      text: `The editor did not open the file to avoid losing data: ${message}`,
       cls: "daily-flow-routine-error",
     });
     const actions = this.contentEl.createDiv({ cls: "daily-flow-actions" });
-    const open = actions.createEl("button", { text: "Открыть файл рутин", cls: "mod-cta" });
+    const open = actions.createEl("button", { text: "Open routines note", cls: "mod-cta" });
     open.addEventListener("click", () => this.openJson());
   }
 
@@ -186,24 +188,24 @@ export class RoutineManagerModal extends Modal {
     this.contentEl.empty();
     const header = this.contentEl.createDiv({ cls: "daily-flow-routine-header" });
     const title = header.createDiv();
-    title.createEl("h2", { text: "Рутины" });
+    title.createEl("h2", { text: "Routines" });
     title.createDiv({
-      text: "Каждое правило — цепочка: событие → задержка → подходящие даты → выбор экземпляров.",
+      text: "Each rule is a chain: event → delay → eligible dates → occurrence selection.",
       cls: "daily-flow-routine-muted",
     });
-    const add = header.createEl("button", { text: "Добавить", cls: "mod-cta" });
+    const add = header.createEl("button", { text: "Add", cls: "mod-cta" });
     add.addEventListener("click", () => this.startEditing(null));
 
     if (!this.rules.length) {
       this.contentEl.createDiv({
-        text: "Рутин пока нет. Добавь первую — файл будет создан автоматически.",
+        text: "There are no routines yet. Add one and the note will be created automatically.",
         cls: "daily-flow-routine-empty",
       });
     }
     const list = this.contentEl.createDiv({ cls: "daily-flow-routine-list" });
     this.rules.forEach((rule, index) => this.renderCard(list, rule, index));
     const footer = this.contentEl.createDiv({ cls: "daily-flow-routine-footer" });
-    const advanced = footer.createEl("button", { text: "Открыть исходный JSON" });
+    const advanced = footer.createEl("button", { text: "Open source JSON" });
     advanced.addEventListener("click", () => this.openJson());
   }
 
@@ -213,7 +215,7 @@ export class RoutineManagerModal extends Modal {
     const toggleLabel = heading.createEl("label", { cls: "daily-flow-routine-toggle" });
     const toggle = toggleLabel.createEl("input", { type: "checkbox" });
     toggle.checked = rule.enabled;
-    toggleLabel.createSpan({ text: rule.enabled ? "Включена" : "Выключена" });
+    toggleLabel.createSpan({ text: rule.enabled ? "Enabled" : "Disabled" });
     toggle.addEventListener("change", () => {
       const next = this.rules.map((item, itemIndex) => itemIndex === index
         ? { ...item, enabled: toggle.checked }
@@ -221,23 +223,23 @@ export class RoutineManagerModal extends Modal {
       void this.persist(next, false);
     });
     card.createEl("h3", { text: rule.text });
-    card.createDiv({ text: routineScheduleSummary(rule.schedule), cls: "daily-flow-routine-summary" });
-    card.createDiv({ text: `Группа: ${rule.group}`, cls: "daily-flow-routine-muted" });
+    card.createDiv({ text: routineScheduleSummary(rule.schedule, this.host.settings.locale), cls: "daily-flow-routine-summary" });
+    card.createDiv({ text: `Group: ${rule.group}`, cls: "daily-flow-routine-muted" });
     const actions = card.createDiv({ cls: "daily-flow-routine-card-actions" });
-    const edit = actions.createEl("button", { text: "Изменить" });
+    const edit = actions.createEl("button", { text: "Edit" });
     edit.addEventListener("click", () => this.startEditing(index));
-    const duplicate = actions.createEl("button", { text: "Дублировать" });
+    const duplicate = actions.createEl("button", { text: "Duplicate" });
     duplicate.addEventListener("click", () => {
       const copy = cloneRule(rule);
       copy.id = createId();
-      copy.text = `${copy.text} — копия`;
+      copy.text = `${copy.text} — copy`;
       this.editingIndex = null;
       this.draft = copy;
       this.editorError = "";
       this.renderEditor();
     });
-    const remove = actions.createEl("button", { text: "Удалить", cls: "mod-warning" });
-    if (this.pendingDeleteId === rule.id) remove.setText("Нажми ещё раз для удаления");
+    const remove = actions.createEl("button", { text: "Delete", cls: "mod-warning" });
+    if (this.pendingDeleteId === rule.id) remove.setText("Click again to delete");
     remove.addEventListener("click", () => {
       if (this.pendingDeleteId !== rule.id) {
         this.pendingDeleteId = rule.id;
@@ -261,7 +263,7 @@ export class RoutineManagerModal extends Modal {
   private openJson(): void {
     void this.host.openRoutinesNote().then(() => this.close()).catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
-      new Notice(`Не удалось открыть файл рутин: ${message}`);
+      new Notice(`Could not open the routines note: ${message}`);
     });
   }
 
@@ -270,17 +272,17 @@ export class RoutineManagerModal extends Modal {
     if (!draft) return;
     this.contentEl.empty();
     const top = this.contentEl.createDiv({ cls: "daily-flow-routine-editor-heading" });
-    const back = top.createEl("button", { text: "← К списку" });
+    const back = top.createEl("button", { text: "← back to list" });
     back.addEventListener("click", () => this.renderList());
-    top.createEl("h2", { text: this.editingIndex === null ? "Новая рутина" : "Изменить рутину" });
+    top.createEl("h2", { text: this.editingIndex === null ? "New routine" : "Edit routine" });
 
-    const basics = this.section("Задача");
-    const taskField = createField(basics, "Текст задачи");
+    const basics = this.section("Task");
+    const taskField = createField(basics, "Task text");
     const task = taskField.createEl("input", { type: "text" });
-    task.placeholder = "Например: пропылесосить";
+    task.placeholder = "For example: vacuum the floor";
     task.value = draft.text;
     task.addEventListener("input", () => { draft.text = task.value; });
-    const groupField = createField(basics, "Группа ежедневки");
+    const groupField = createField(basics, "Daily-note group");
     const group = groupField.createEl("select");
     this.host.settings.groups.forEach((name) => addOption(group, name, name));
     group.value = draft.group;
@@ -288,28 +290,28 @@ export class RoutineManagerModal extends Modal {
     const enabledLabel = basics.createEl("label", { cls: "daily-flow-routine-inline-check" });
     const enabled = enabledLabel.createEl("input", { type: "checkbox" });
     enabled.checked = draft.enabled;
-    enabledLabel.createSpan({ text: "Рутина включена" });
+    enabledLabel.createSpan({ text: "Routine enabled" });
     enabled.addEventListener("change", () => { draft.enabled = enabled.checked; });
 
-    this.renderTrigger(this.section("1. Событие запуска"), draft.schedule);
-    this.renderWindow(this.section("2. Временная граница"), draft.schedule);
-    const dates = this.section("3. Какие даты подходят");
+    this.renderTrigger(this.section("1. Trigger event"), draft.schedule);
+    this.renderWindow(this.section("2. Time boundary"), draft.schedule);
+    const dates = this.section("3. Eligible dates");
     dates.createDiv({
-      text: "Условия можно вкладывать: например, «третья (суббота) месяца» или «(каждый второй месяц) И (третья суббота)».",
+      text: "Conditions can be nested, for example the third (Saturday) of a month, or (every second month) AND (third Saturday).",
       cls: "daily-flow-routine-hint",
     });
     this.renderDateSet(dates, draft.schedule.dates, (set) => {
       draft.schedule.dates = set;
       this.renderEditor();
     });
-    this.renderSelection(this.section("4. Выбор и жизненный цикл"), draft.schedule);
+    this.renderSelection(this.section("4. Selection and lifecycle"), draft.schedule);
     this.renderPreview();
 
     if (this.editorError) this.contentEl.createDiv({ text: this.editorError, cls: "daily-flow-routine-error" });
     const actions = this.contentEl.createDiv({ cls: "daily-flow-actions" });
-    const cancel = actions.createEl("button", { text: "Отмена" });
+    const cancel = actions.createEl("button", { text: "Cancel" });
     cancel.addEventListener("click", () => this.renderList());
-    const save = actions.createEl("button", { text: "Сохранить", cls: "mod-cta" });
+    const save = actions.createEl("button", { text: "Save", cls: "mod-cta" });
     save.addEventListener("click", () => void this.saveDraft());
   }
 
@@ -320,11 +322,11 @@ export class RoutineManagerModal extends Modal {
   }
 
   private renderTrigger(parent: HTMLElement, schedule: RoutineSchedule): void {
-    const field = createField(parent, "Что запускает цепочку");
+    const field = createField(parent, "What starts the chain");
     const select = field.createEl("select");
-    addOption(select, "fixed", "Фиксированная начальная дата");
-    addOption(select, "self", "Выполнение предыдущего экземпляра этой рутины");
-    addOption(select, "other", "Выполнение другой рутины");
+    addOption(select, "fixed", "A fixed start date");
+    addOption(select, "self", "Completion of the previous occurrence of this routine");
+    addOption(select, "other", "Completion of another routine");
     select.value = schedule.trigger.type === "fixed"
       ? "fixed"
       : schedule.trigger.routine === "self" ? "self" : "other";
@@ -339,15 +341,15 @@ export class RoutineManagerModal extends Modal {
     });
 
     if (schedule.trigger.type === "fixed") {
-      this.renderDateField(parent, "Начальная дата", schedule.trigger.date, (value) => {
+      this.renderDateField(parent, "Start date", schedule.trigger.date, (value) => {
         if (schedule.trigger.type === "fixed") schedule.trigger.date = value;
-      }, "Это якорь цепочки и ритма; он не обязан сам быть подходящей датой.");
+      }, "This anchors the chain and cadence; it does not have to be an eligible date itself.");
       return;
     }
 
     if (schedule.trigger.routine !== "self") {
       const currentSource = schedule.trigger.routine;
-      const source = createField(parent, "Какая рутина служит источником");
+      const source = createField(parent, "Source routine");
       const sourceSelect = source.createEl("select");
       this.rules.filter((rule) => rule.id !== this.draft?.id).forEach((rule) => (
         addOption(sourceSelect, rule.id, `${rule.text} (${rule.id})`)
@@ -363,21 +365,21 @@ export class RoutineManagerModal extends Modal {
     }
     this.renderDateField(
       parent,
-      "Первый срок, пока события ещё не было",
+      "Initial due date before the first event",
       schedule.trigger.initial ?? "",
       (value) => {
         if (schedule.trigger.type !== "completion") return;
         if (value) schedule.trigger.initial = value;
         else delete schedule.trigger.initial;
       },
-      "Необязательно. Это готовый первый срок; минимальная задержка к нему не прибавляется.",
+      "Optional. This is a ready initial due date; the minimum delay is not added to it.",
     );
   }
 
   private renderWindow(parent: HTMLElement, schedule: RoutineSchedule): void {
     const offset = schedule.window.notBefore ?? { value: 0, unit: "day" as const };
     schedule.window.notBefore = offset;
-    const field = createField(parent, "Не раньше чем после события");
+    const field = createField(parent, "No earlier than this long after the event");
     const line = field.createDiv({ cls: "daily-flow-routine-inline" });
     const amount = line.createEl("input", { type: "number" });
     amount.min = "0";
@@ -395,17 +397,17 @@ export class RoutineManagerModal extends Modal {
       offset.unit = unit.value as RoutineIntervalUnit;
       this.refreshPreview();
     });
-    this.renderDateField(parent, "Абсолютная конечная дата", schedule.window.until ?? "", (value) => {
+    this.renderDateField(parent, "Absolute end date", schedule.window.until ?? "", (value) => {
       if (value) schedule.window.until = value;
       else delete schedule.window.until;
-    }, "Необязательно; после этой даты цепочка больше ничего не создаёт.");
+    }, "Optional. The chain produces nothing after this date.");
   }
 
   private renderSelection(parent: HTMLElement, schedule: RoutineSchedule): void {
-    const selection = createField(parent, "После границы взять");
+    const selection = createField(parent, "After the boundary, select");
     const select = selection.createEl("select");
-    addOption(select, "first", "Только первую подходящую дату");
-    addOption(select, "all", "Все подходящие даты");
+    addOption(select, "first", "Only the first eligible date");
+    addOption(select, "all", "Every eligible date");
     select.value = schedule.select.type;
     select.addEventListener("change", () => {
       schedule.select.type = select.value as "first" | "all";
@@ -415,13 +417,13 @@ export class RoutineManagerModal extends Modal {
       const catchUpLabel = parent.createEl("label", { cls: "daily-flow-routine-inline-check" });
       const catchUp = catchUpLabel.createEl("input", { type: "checkbox" });
       catchUp.checked = schedule.lifecycle.catchUp;
-      catchUpLabel.createSpan({ text: "Догонять пропущенный срок при следующем открытии ежедневки" });
+      catchUpLabel.createSpan({ text: "Catch up a missed due date when the next daily note opens" });
       catchUp.addEventListener("change", () => { schedule.lifecycle.catchUp = catchUp.checked; });
     }
-    const overlap = createField(parent, "Если экземпляр ещё не выполнен");
+    const overlap = createField(parent, "When an occurrence is still open");
     const overlapSelect = overlap.createEl("select");
-    addOption(overlapSelect, "single-open", "Не создавать следующий");
-    addOption(overlapSelect, "allow", "Разрешать несколько открытых экземпляров");
+    addOption(overlapSelect, "single-open", "Do not create another one");
+    addOption(overlapSelect, "allow", "Allow multiple open occurrences");
     overlapSelect.value = schedule.lifecycle.overlap;
     overlapSelect.addEventListener("change", () => {
       schedule.lifecycle.overlap = overlapSelect.value as "allow" | "single-open";
@@ -435,7 +437,7 @@ export class RoutineManagerModal extends Modal {
     depth = 0,
   ): void {
     const node = parent.createDiv({ cls: `daily-flow-routine-condition depth-${Math.min(depth, 3)}` });
-    const typeField = createField(node, depth ? "Вложенное условие" : "Тип условия");
+    const typeField = createField(node, depth ? "Nested condition" : "Condition type");
     const type = typeField.createEl("select");
     SET_CHOICES.forEach((item) => addOption(type, item.value, item.label));
     type.value = set.type;
@@ -445,66 +447,66 @@ export class RoutineManagerModal extends Modal {
     else if (set.type === "field") this.renderFieldSet(node, set);
     else if (set.type === "cadence") this.renderCadence(node, set);
     else if (set.type === "ordinal") {
-      const line = createField(node, "Позиция внутри периода").createDiv({ cls: "daily-flow-routine-inline" });
+      const line = createField(node, "Position within the period").createDiv({ cls: "daily-flow-routine-inline" });
       const ordinal = line.createEl("input", { type: "number" });
       ordinal.min = "1";
       ordinal.max = "366";
       ordinal.value = String(set.ordinal);
       ordinal.addEventListener("input", () => { set.ordinal = Number(ordinal.value); this.refreshPreview(); });
       const direction = line.createEl("select");
-      addOption(direction, "from-start", "по счёту от начала");
-      addOption(direction, "from-end", "по счёту от конца");
+      addOption(direction, "from-start", "counting from the start");
+      addOption(direction, "from-end", "counting from the end");
       direction.value = set.direction;
       direction.addEventListener("change", () => {
         set.direction = direction.value as "from-start" | "from-end";
         this.refreshPreview();
       });
       const within = line.createEl("select");
-      addOption(within, "week", "недели");
-      addOption(within, "month", "месяца");
-      addOption(within, "year", "года");
+      addOption(within, "week", "week");
+      addOption(within, "month", "month");
+      addOption(within, "year", "year");
       within.value = set.within;
       within.addEventListener("change", () => {
         set.within = within.value as "week" | "month" | "year";
         this.refreshPreview();
       });
-      const inner = createField(node, "Среди каких дат");
+      const inner = createField(node, "Dates to count");
       this.renderDateSet(inner, set.set, (next) => { set.set = next; this.renderEditor(); }, depth + 1);
     } else if (set.type === "all-of" || set.type === "any-of") {
-      const heading = set.type === "all-of" ? "Должны выполниться все условия" : "Достаточно любого условия";
+      const heading = set.type === "all-of" ? "All conditions must match" : "Any condition may match";
       const list = createField(node, heading);
       set.sets.forEach((child, index) => {
         const row = list.createDiv({ cls: "daily-flow-routine-condition-row" });
         this.renderDateSet(row, child, (next) => { set.sets[index] = next; this.renderEditor(); }, depth + 1);
-        const remove = row.createEl("button", { text: "Убрать условие" });
+        const remove = row.createEl("button", { text: "Remove condition" });
         remove.addEventListener("click", () => { set.sets.splice(index, 1); this.renderEditor(); });
       });
-      const add = list.createEl("button", { text: "+ Добавить условие" });
+      const add = list.createEl("button", { text: "+ add condition" });
       add.addEventListener("click", () => { set.sets.push({ type: "all" }); this.renderEditor(); });
     } else if (set.type === "except") {
-      const base = createField(node, "Подходят");
+      const base = createField(node, "Include");
       this.renderDateSet(base, set.base, (next) => { set.base = next; this.renderEditor(); }, depth + 1);
-      const exclude = createField(node, "Но исключить");
+      const exclude = createField(node, "Exclude");
       this.renderDateSet(exclude, set.exclude, (next) => { set.exclude = next; this.renderEditor(); }, depth + 1);
     }
   }
 
   private renderSpecificDates(parent: HTMLElement, set: Extract<RoutineDateSet, { type: "dates" }>): void {
-    const field = createField(parent, "Даты");
+    const field = createField(parent, "Dates");
     set.dates.forEach((date, index) => {
       const row = field.createDiv({ cls: "daily-flow-routine-date-row" });
       const input = row.createEl("input", { type: "date" });
       input.value = date;
       input.addEventListener("input", () => { set.dates[index] = input.value; this.refreshPreview(); });
-      const remove = row.createEl("button", { text: "Убрать" });
+      const remove = row.createEl("button", { text: "Remove" });
       remove.addEventListener("click", () => { set.dates.splice(index, 1); this.renderEditor(); });
     });
-    const add = field.createEl("button", { text: "+ Добавить дату" });
+    const add = field.createEl("button", { text: "+ add date" });
     add.addEventListener("click", () => { set.dates.push(today()); this.renderEditor(); });
   }
 
   private renderFieldSet(parent: HTMLElement, set: Extract<RoutineDateSet, { type: "field" }>): void {
-    const field = createField(parent, "Календарное поле");
+    const field = createField(parent, "Calendar field");
     const select = field.createEl("select");
     FIELD_CHOICES.forEach((item) => addOption(select, item.value, item.label));
     select.value = set.field;
@@ -513,25 +515,25 @@ export class RoutineManagerModal extends Modal {
       set.values = set.field === "weekday" ? [6] : [1];
       this.renderEditor();
     });
-    const values = createField(parent, "Допустимые значения");
+    const values = createField(parent, "Allowed values");
     if (set.field === "weekday") {
-      this.renderChoiceGrid(values, WEEKDAY_CHOICES, set.values, (value) => this.toggleValue(set.values, value));
+      this.renderChoiceGrid(values, this.weekdayChoices(), set.values, (value) => this.toggleValue(set.values, value));
     } else if (set.field === "month-of-year") {
-      this.renderChoiceGrid(values, MONTH_CHOICES, set.values, (value) => this.toggleValue(set.values, value));
+      this.renderChoiceGrid(values, this.monthChoices(), set.values, (value) => this.toggleValue(set.values, value));
     } else if (set.field === "quarter") {
       this.renderChoiceGrid(values, [1, 2, 3, 4].map((value) => ({ value, label: String(value) })), set.values, (value) => this.toggleValue(set.values, value));
     } else {
       const input = values.createEl("input", { type: "text" });
-      input.placeholder = "Например: 1, 15, 31";
+      input.placeholder = "For example: 1, 15, 31";
       input.value = set.values.join(", ");
       input.addEventListener("input", () => { set.values = parseNumbers(input.value); this.refreshPreview(); });
     }
   }
 
   private renderCadence(parent: HTMLElement, set: Extract<RoutineDateSet, { type: "cadence" }>): void {
-    const field = createField(parent, "Ритм", "Проверяется номер календарного дня, недели, месяца или года относительно якоря.");
+    const field = createField(parent, "Cadence", "Matches a calendar day, week, month, or year index relative to the anchor.");
     const line = field.createDiv({ cls: "daily-flow-routine-inline" });
-    line.createSpan({ text: "Каждые" });
+    line.createSpan({ text: "Every" });
     const every = line.createEl("input", { type: "number" });
     every.min = "1";
     every.max = "1000";
@@ -541,10 +543,10 @@ export class RoutineManagerModal extends Modal {
     UNIT_CHOICES.forEach((item) => addOption(unit, item.value, item.label));
     unit.value = set.unit;
     unit.addEventListener("change", () => { set.unit = unit.value as RoutineIntervalUnit; this.refreshPreview(); });
-    const anchor = createField(parent, "Якорь ритма");
+    const anchor = createField(parent, "Cadence anchor");
     const mode = anchor.createEl("select");
-    addOption(mode, "trigger", "Дата события запуска");
-    addOption(mode, "fixed", "Отдельная фиксированная дата");
+    addOption(mode, "trigger", "Trigger event date");
+    addOption(mode, "fixed", "A separate fixed date");
     mode.value = set.anchor === "trigger" ? "trigger" : "fixed";
     mode.addEventListener("change", () => { set.anchor = mode.value === "trigger" ? "trigger" : today(); this.renderEditor(); });
     if (set.anchor !== "trigger") {
@@ -599,22 +601,22 @@ export class RoutineManagerModal extends Modal {
     if (schedule.trigger.type === "fixed") {
       const dates = nextRoutineDates(schedule, CalendarDate.today(), 6);
       return [dates.length
-        ? `Ближайшие даты: ${dates.map((date) => date.formatIso()).join(", ")}`
-        : "Будущих дат с текущими условиями не найдено."];
+        ? `Upcoming dates: ${dates.map((date) => date.formatIso()).join(", ")}`
+        : "No future dates match the current conditions."];
     }
     const lines: string[] = [];
     if (schedule.trigger.initial) {
       const initial = CalendarDate.parseIso(schedule.trigger.initial);
       if (initial) {
         const dates = datesForTrigger(schedule, initial, 6, true);
-        lines.push(dates.length ? `Первый срок: ${dates.map((date) => date.formatIso()).join(", ")}` : "Первый срок не найден.");
+        lines.push(dates.length ? `Initial due date: ${dates.map((date) => date.formatIso()).join(", ")}` : "No initial due date found.");
       }
     }
     const hypothetical = CalendarDate.today();
     const next = datesForTrigger(schedule, hypothetical, 6);
     lines.push(next.length
-      ? `Если событие произойдёт сегодня: ${next.map((date) => date.formatIso()).join(", ")}`
-      : "Если событие произойдёт сегодня, подходящая дата не найдена.");
+      ? `If the event happens today: ${next.map((date) => date.formatIso()).join(", ")}`
+      : "If the event happens today, no eligible date is found.");
     return lines;
   }
 
@@ -627,8 +629,8 @@ export class RoutineManagerModal extends Modal {
   }
 
   private fillPreview(parent: HTMLElement, schedule: RoutineSchedule): void {
-    parent.createEl("h3", { text: "Как это будет работать" });
-    parent.createDiv({ text: routineScheduleSummary(schedule) });
+    parent.createEl("h3", { text: "How this works" });
+    parent.createDiv({ text: routineScheduleSummary(schedule, this.host.settings.locale) });
     this.previewLines(schedule).forEach((line) => parent.createDiv({ text: line, cls: "daily-flow-routine-muted" }));
   }
 
@@ -644,13 +646,13 @@ export class RoutineManagerModal extends Modal {
     if (!draft) return;
     const parsed = parseRoutineRule(draft, this.host.settings.groups);
     if (!parsed.rule) {
-      this.editorError = `Не удалось сохранить: ${parsed.error ?? "проверь условия"}.`;
+      this.editorError = `Could not save: ${parsed.error ?? "check the conditions"}.`;
       this.renderEditor();
       return;
     }
     const duplicate = this.rules.some((rule, index) => index !== this.editingIndex && rule.id === parsed.rule?.id);
     if (duplicate) {
-      this.editorError = "Не удалось сохранить: внутренний id уже используется.";
+      this.editorError = "Could not save: the internal id is already in use.";
       this.renderEditor();
       return;
     }
@@ -665,13 +667,13 @@ export class RoutineManagerModal extends Modal {
       await this.host.saveRoutineRulesFromEditor(next);
       this.rules = next.map(cloneRule);
       this.pendingDeleteId = null;
-      if (announce) new Notice("Рутины сохранены");
+      if (announce) new Notice("Routines saved");
       this.renderList();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      new Notice(`Не удалось сохранить рутины: ${message}`);
+      new Notice(`Could not save routines: ${message}`);
       if (this.draft) {
-        this.editorError = `Не удалось записать файл: ${message}`;
+        this.editorError = `Could not write the file: ${message}`;
         this.renderEditor();
       } else this.renderList();
     }

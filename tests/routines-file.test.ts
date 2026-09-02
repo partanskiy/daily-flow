@@ -31,7 +31,7 @@ describe("routines Markdown", () => {
     const markdown = routinesMarkdown("", [RULE]);
     const parsed = parseRoutinesMarkdown(markdown, GROUPS);
 
-    expect(markdown).toContain("# Рутины");
+    expect(markdown).toContain("# Routines");
     expect(parsed.errors).toEqual([]);
     expect(parsed.rules).toEqual([RULE]);
   });
@@ -51,7 +51,7 @@ describe("routines Markdown", () => {
     const parsed = parseRoutinesMarkdown(markdown, GROUPS);
 
     expect(parsed.rules).toEqual([]);
-    expect(parsed.errors[0]).toContain("JSON не читается");
+    expect(parsed.errors[0]).toContain("Could not parse JSON");
     expect(markdown).toContain("[{ nope }]");
   });
 
@@ -61,6 +61,6 @@ describe("routines Markdown", () => {
 
     expect(parsed.rules).toEqual([RULE]);
     expect(parsed.errors).toHaveLength(1);
-    expect(parsed.errors[0]).toContain("повторяется id");
+    expect(parsed.errors[0]).toContain("duplicate id");
   });
 });

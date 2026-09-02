@@ -7,6 +7,7 @@
 - Add composable date sets with calendar fields, cadence, ordinal matching, AND, OR, and exclusion.
 - Track generated occurrences and their original due dates in Markdown to prevent duplicates across moves and dependent routines.
 - Replace the routine editor with a recursive visual condition builder that writes schema v2.
+- Use English built-in defaults and documentation; generate weekday labels with any supported Intl locale or seven custom labels.
 - Continue importing the previously released schedule shapes when an older routines file is opened.
 
 ## 26.9.0

@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_SETTINGS, sanitizeSettings } from "../src/settings-model";
+import {
+  DEFAULT_SETTINGS,
+  effectiveWeekdayLabels,
+  sanitizeSettings,
+} from "../src/settings-model";
 
 describe("settings", () => {
-  it("preserves the original vault layout as defaults", () => {
+  it("uses language-neutral English defaults", () => {
     expect(sanitizeSettings(null)).toEqual(DEFAULT_SETTINGS);
+    expect(DEFAULT_SETTINGS.dailyFolder).toBe("Daily notes");
+    expect(DEFAULT_SETTINGS.groups).toEqual(["Work", "Personal", "Shopping"]);
+    expect(DEFAULT_SETTINGS.weekdayLabelSource).toBe("locale");
   });
 
   it("normalizes paths and removes duplicate groups", () => {
@@ -22,5 +29,15 @@ describe("settings", () => {
   it("requires seven weekday labels", () => {
     const settings = sanitizeSettings({ weekdayLabels: ["Sun", "Mon"] });
     expect(settings.weekdayLabels).toEqual(DEFAULT_SETTINGS.weekdayLabels);
+  });
+
+  it("migrates existing label arrays to custom mode", () => {
+    const settings = sanitizeSettings({
+      locale: "ru",
+      weekdayLabels: ["ВС", "ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ"],
+    });
+
+    expect(settings.weekdayLabelSource).toBe("custom");
+    expect(effectiveWeekdayLabels(settings)[1]).toBe("ПН");
   });
 });

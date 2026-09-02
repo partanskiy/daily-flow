@@ -21,29 +21,31 @@ Daily-note filenames must begin with `YYYY.MM.DD`. Text after the date is allowe
 Tasks live in `todo` callouts whose titles match the configured task groups:
 
 ```markdown
-> [!todo]+ Рабочее
-> - [ ] Подготовить отчёт
+> [!todo]+ Work
+> - [ ] Prepare the report
 
-> [!todo]+ Личное
-> - [ ] Позвонить врачу
+> [!todo]+ Personal
+> - [ ] Call the doctor
 ```
 
-The defaults match the vault for which Daily Flow was originally created:
+The built-in defaults are language-neutral English values:
 
 | Setting | Default |
 | --- | --- |
-| Daily notes folder | `Ежедневки` |
-| Daily-note template | `98_Templates/Ежедневка.md` |
-| Backlog note | `Бэклог.md` |
-| Routines note | `Рутины.md` |
-| Task groups | `Рабочее`, `Личное`, `Покупки` |
-| Weekday labels | `ВСК`, `ПН`, `ВТ`, `СР`, `ЧТ`, `ПТ`, `СБ` |
+| Daily notes folder | `Daily notes` |
+| Daily-note template | `Templates/Daily note.md` |
+| Backlog note | `Backlog.md` |
+| Routines note | `Routines.md` |
+| Task groups | `Work`, `Personal`, `Shopping` |
+| Date locale | `auto` |
+| Weekday label source | `Locale` |
+| Custom weekday labels | `SUN`, `MON`, `TUE`, `WED`, `THU`, `FRI`, `SAT` |
 
-All paths, groups, and weekday labels can be changed under **Settings → Daily Flow**.
+All paths, groups, and weekday labels can be changed under **Settings → Daily Flow**. Locale mode uses the runtime locale through `Intl.DateTimeFormat`; `auto` follows the environment, and any supported BCP 47 tag such as `ru`, `de-CH`, or `eo` can be entered explicitly. Custom mode accepts any seven labels, so languages or naming conventions not covered by `Intl` still work without being hardcoded in the plugin.
 
 ## Routines
 
-Run **Управлять рутинами** from the command palette or use **Settings → Daily Flow → Файл рутин → Управлять**. The editor is designed for desktop and mobile and supports:
+Run **Manage routines** from the command palette or use **Settings → Daily Flow → Routines note → Manage**. The editor is designed for desktop and mobile and supports:
 
 - a fixed-date trigger, completion of the same routine, or completion of another routine;
 - a minimum delay in calendar days, weeks, months, or years;
@@ -62,7 +64,7 @@ trigger event → inclusive not-before boundary → eligible date set → first/
 
 A trigger is an event, not a continuously true condition. A completion-triggered occurrence therefore keeps the identity of the completion that produced it. Daily Flow writes hidden `routine`, `routine-occurrence`, and `routine-due` markers into generated Markdown tasks, so moving a task or reopening a note does not duplicate the same occurrence.
 
-The configured routines note remains ordinary Markdown with a fenced JSON array. The visual editor is the normal way to change it; **Открыть JSON** is available for advanced edits. Each rule needs a stable unique `id`, task `text`, a configured `group`, an `enabled` flag, and a `schedule`.
+The configured routines note remains ordinary Markdown with a fenced JSON array. The visual editor is the normal way to change it; **Open source JSON** is available for advanced edits. Each rule needs a stable unique `id`, task `text`, a configured `group`, an `enabled` flag, and a `schedule`.
 
 ### Schedule model
 
@@ -146,8 +148,8 @@ The third Saturday of every second month from September 2026 is an intersection 
 [
   {
     "id": "vacuum",
-    "text": "Пропылесосить",
-    "group": "Личное",
+    "text": "Vacuum the floor",
+    "group": "Personal",
     "enabled": true,
     "schedule": {
       "version": 2,
@@ -175,12 +177,12 @@ The third Saturday of every second month from September 2026 is an intersection 
 
 ## Commands
 
-- **Взять задачи из бэклога**
-- **Перенести задачу под курсором на завтра**
-- **Выбрать незавершённые задачи для переноса на завтра**
-- **Убрать задачу под курсором в бэклог**
-- **Добавить положенные рутины в эту ежедневку**
-- **Управлять рутинами**
+- **Take tasks from backlog**
+- **Move task under cursor to tomorrow**
+- **Choose open tasks to move to tomorrow**
+- **Move task under cursor to backlog**
+- **Materialize due routines in this daily note**
+- **Manage routines**
 
 The first command is also available from the ribbon. Daily Flow automatically materializes routines when today's daily note opens.
 

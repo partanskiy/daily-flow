@@ -20,10 +20,10 @@ export const parseRoutinesMarkdown = (
     parsed = JSON.parse(block[1]);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return { rules: [], errors: [`JSON не читается: ${message}`] };
+    return { rules: [], errors: [`Could not parse JSON: ${message}`] };
   }
   if (!Array.isArray(parsed)) {
-    return { rules: [], errors: ["В JSON-блоке должен быть массив рутин."] };
+    return { rules: [], errors: ["The JSON block must contain an array of routines."] };
   }
 
   const rules: RoutineRule[] = [];
@@ -32,11 +32,11 @@ export const parseRoutinesMarkdown = (
   parsed.forEach((value, index) => {
     const result = parseRoutineRule(value, groups);
     if (!result.rule) {
-      errors.push(`Рутина ${index + 1}: ${result.error ?? "некорректная запись"}.`);
+      errors.push(`Routine ${index + 1}: ${result.error ?? "invalid entry"}.`);
       return;
     }
     if (ids.has(result.rule.id)) {
-      errors.push(`Рутина ${index + 1}: повторяется id «${result.rule.id}».`);
+      errors.push(`Routine ${index + 1}: duplicate id "${result.rule.id}".`);
       return;
     }
     ids.add(result.rule.id);
@@ -53,9 +53,9 @@ export const routinesMarkdown = (markdown: string, rules: readonly RoutineRule[]
 
   const prefix = markdown.trimEnd();
   const intro = prefix || [
-    "# Рутины",
+    "# Routines",
     "",
-    "Правила Daily Flow. Их удобнее менять командой «Управлять рутинами».",
+    "Daily Flow rules. The Manage routines command is the easiest way to edit them.",
   ].join(eol);
   return `${intro}${eol}${eol}${block}${eol}`;
 };

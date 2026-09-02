@@ -1,19 +1,27 @@
+import { isSupportedLocale, localeWeekdayLabels } from "./locale";
+
+export type WeekdayLabelSource = "locale" | "custom";
+
 export interface DailyFlowSettings {
   dailyFolder: string;
   dailyTemplatePath: string;
   backlogPath: string;
   routinesPath: string;
   groups: string[];
+  locale: string;
+  weekdayLabelSource: WeekdayLabelSource;
   weekdayLabels: string[];
 }
 
 export const DEFAULT_SETTINGS: DailyFlowSettings = {
-  dailyFolder: "Ежедневки",
-  dailyTemplatePath: "98_Templates/Ежедневка.md",
-  backlogPath: "Бэклог.md",
-  routinesPath: "Рутины.md",
-  groups: ["Рабочее", "Личное", "Покупки"],
-  weekdayLabels: ["ВСК", "ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ"],
+  dailyFolder: "Daily notes",
+  dailyTemplatePath: "Templates/Daily note.md",
+  backlogPath: "Backlog.md",
+  routinesPath: "Routines.md",
+  groups: ["Work", "Personal", "Shopping"],
+  locale: "auto",
+  weekdayLabelSource: "locale",
+  weekdayLabels: ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"],
 };
 
 const cleanPath = (value: unknown, fallback: string): string => {
@@ -42,6 +50,14 @@ export const sanitizeSettings = (
 ): DailyFlowSettings => {
   const groups = uniqueLabels(input?.groups);
   const weekdayLabels = uniqueLabels(input?.weekdayLabels);
+  const locale = typeof input?.locale === "string" && input.locale.trim()
+    ? input.locale.trim()
+    : DEFAULT_SETTINGS.locale;
+  const legacyCustomLabels = input?.weekdayLabelSource === undefined
+    && Array.isArray(input?.weekdayLabels);
+  const weekdayLabelSource = input?.weekdayLabelSource === "custom" || legacyCustomLabels
+    ? "custom"
+    : "locale";
 
   return {
     dailyFolder: cleanPath(input?.dailyFolder, DEFAULT_SETTINGS.dailyFolder),
@@ -52,8 +68,16 @@ export const sanitizeSettings = (
     backlogPath: cleanPath(input?.backlogPath, DEFAULT_SETTINGS.backlogPath),
     routinesPath: cleanPath(input?.routinesPath, DEFAULT_SETTINGS.routinesPath),
     groups: groups.length > 0 ? groups : [...DEFAULT_SETTINGS.groups],
+    locale: isSupportedLocale(locale) ? locale : DEFAULT_SETTINGS.locale,
+    weekdayLabelSource,
     weekdayLabels: weekdayLabels.length === 7
       ? weekdayLabels
       : [...DEFAULT_SETTINGS.weekdayLabels],
   };
 };
+
+export const effectiveWeekdayLabels = (settings: DailyFlowSettings): string[] => (
+  settings.weekdayLabelSource === "custom"
+    ? [...settings.weekdayLabels]
+    : localeWeekdayLabels(settings.locale)
+);

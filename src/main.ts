@@ -29,7 +29,7 @@ import {
 import { dateSetMatches } from "./date-set";
 import { parseRoutinesMarkdown, routinesMarkdown } from "./routines-file";
 import { RoutineManagerModal } from "./routine-modal";
-import { DEFAULT_SETTINGS, sanitizeSettings } from "./settings-model";
+import { DEFAULT_SETTINGS, effectiveWeekdayLabels, sanitizeSettings } from "./settings-model";
 import type { DailyFlowSettings } from "./settings-model";
 import { DailyFlowSettingTab } from "./settings";
 import type { RoutineRule, TaskBlock, TaskRow } from "./types";
@@ -90,7 +90,7 @@ class TaskPickerModal extends Modal {
         .filter(({ input }) => input.checked)
         .map(({ row }) => row);
       if (!selected.length) {
-        new Notice("Ничего не выбрано");
+        new Notice("Nothing selected");
         return;
       }
       this.close();
@@ -115,39 +115,39 @@ export default class DailyFlowPlugin extends Plugin {
 
     this.addDailyCommand(
       "take-from-backlog",
-      "Взять задачи из бэклога",
+      "Take tasks from backlog",
       (view) => this.openBacklogPicker(view),
     );
     this.addDailyCommand(
       "move-task-tomorrow",
-      "Перенести задачу под курсором на завтра",
+      "Move task under cursor to tomorrow",
       (view) => this.moveTaskUnderCursorToTomorrow(view),
     );
     this.addDailyCommand(
       "move-open-tomorrow",
-      "Выбрать незавершённые задачи для переноса на завтра",
+      "Choose open tasks to move to tomorrow",
       (view) => this.openTomorrowPicker(view),
     );
     this.addDailyCommand(
       "move-task-backlog",
-      "Убрать задачу под курсором в бэклог",
+      "Move task under cursor to backlog",
       (view) => this.moveTaskUnderCursorToBacklog(view),
     );
     this.addDailyCommand(
       "materialize-routines",
-      "Добавить положенные рутины в эту ежедневку",
+      "Materialize due routines in this daily note",
       (view) => this.materializeRoutines(view.file, true, this.editorFor(view)),
     );
     this.addCommand({
       id: "manage-routines",
-      name: "Управлять рутинами",
+      name: "Manage routines",
       callback: () => this.openRoutineManager(),
     });
 
-    this.addRibbonIcon("list-checks", "Взять задачи из бэклога", () => {
+    this.addRibbonIcon("list-checks", "Take tasks from backlog", () => {
       const view = this.getDailyView();
       if (!view) {
-        new Notice("Открой ежедневку");
+        new Notice("Open a daily note first");
         return;
       }
       void this.openBacklogPicker(view);
@@ -192,7 +192,7 @@ export default class DailyFlowPlugin extends Plugin {
     const path = normalizePath(this.settings.routinesPath);
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!file) return [];
-    if (!(file instanceof TFile)) throw new Error(`Путь занят не файлом: ${path}`);
+    if (!(file instanceof TFile)) throw new Error(`Path is not a file: ${path}`);
     const parsed = parseRoutinesMarkdown(
       await this.app.vault.cachedRead(file),
       this.settings.groups,
@@ -205,7 +205,7 @@ export default class DailyFlowPlugin extends Plugin {
     const path = normalizePath(this.settings.routinesPath);
     const existing = this.app.vault.getAbstractFileByPath(path);
     if (existing && !(existing instanceof TFile)) {
-      throw new Error(`Путь занят не файлом: ${path}`);
+      throw new Error(`Path is not a file: ${path}`);
     }
     if (existing instanceof TFile) {
       await this.app.vault.process(existing, (markdown) => routinesMarkdown(markdown, rules));
@@ -222,7 +222,7 @@ export default class DailyFlowPlugin extends Plugin {
       await this.saveRoutineRulesFromEditor([]);
       file = this.app.vault.getAbstractFileByPath(path);
     }
-    if (!(file instanceof TFile)) throw new Error(`Не удалось открыть ${path}`);
+    if (!(file instanceof TFile)) throw new Error(`Could not open ${path}`);
     await this.app.workspace.getLeaf(false).openFile(file);
   }
 
@@ -290,7 +290,7 @@ export default class DailyFlowPlugin extends Plugin {
   }
 
   private dailyPath(date: CalendarDate): string {
-    const weekday = this.settings.weekdayLabels[date.weekdayIndex()] ?? date.weekdayLabel();
+    const weekday = effectiveWeekdayLabels(this.settings)[date.weekdayIndex()] ?? date.weekdayLabel();
     const filename = `${date.formatFilename()} ${weekday}.md`;
     return normalizePath(`${this.settings.dailyFolder}/${filename}`);
   }
@@ -302,7 +302,7 @@ export default class DailyFlowPlugin extends Plugin {
   }
 
   private defaultBacklog(): string {
-    return `# Бэклог\n\nЗдесь лежат только задачи без назначенного дня.\n\n${this.defaultDaily()}`;
+    return `# Backlog\n\nTasks without an assigned date live here.\n\n${this.defaultDaily()}`;
   }
 
   private async ensureParentFolder(filePath: string): Promise<void> {
@@ -320,7 +320,7 @@ export default class DailyFlowPlugin extends Plugin {
     const path = this.dailyPath(date);
     const existing = this.app.vault.getAbstractFileByPath(path);
     if (existing instanceof TFile) return existing;
-    if (existing) throw new Error(`Путь занят не файлом: ${path}`);
+    if (existing) throw new Error(`Path is not a file: ${path}`);
 
     const templatePath = normalizePath(this.settings.dailyTemplatePath);
     const templateFile = this.app.vault.getAbstractFileByPath(templatePath);
@@ -337,7 +337,7 @@ export default class DailyFlowPlugin extends Plugin {
     const path = normalizePath(this.settings.backlogPath);
     const existing = this.app.vault.getAbstractFileByPath(path);
     if (existing instanceof TFile) return existing;
-    if (existing) throw new Error(`Путь занят не файлом: ${path}`);
+    if (existing) throw new Error(`Path is not a file: ${path}`);
     await this.ensureParentFolder(path);
     return this.app.vault.create(path, this.defaultBacklog());
   }
@@ -351,12 +351,12 @@ export default class DailyFlowPlugin extends Plugin {
 
   private async moveTaskUnderCursorToTomorrow(view: MarkdownView): Promise<void> {
     if (!this.isSourceMode(view)) {
-      new Notice("Сначала нажми карандаш и поставь курсор на задачу");
+      new Notice("Open the note in editing mode and select a task");
       return;
     }
     const row = this.rowAtCursor(view.editor);
     if (!row?.identity || row.status !== " ") {
-      new Notice("Поставь курсор на незавершённую задачу");
+      new Notice("Select an open task");
       return;
     }
     await this.moveRowsToTomorrow(view, [row]);
@@ -367,15 +367,15 @@ export default class DailyFlowPlugin extends Plugin {
     const rows = parseCalloutTasks(markdown, this.settings.groups)
       .filter((row) => row.status === " " && row.identity);
     if (!rows.length) {
-      new Notice("Незавершённых задач нет");
+      new Notice("There are no open tasks");
       return;
     }
     new TaskPickerModal(
       this.app,
-      "Что перенести на завтра?",
+      "What should move to tomorrow?",
       rows,
       this.settings.groups,
-      "Перенести",
+      "Move",
       true,
       (selected) => this.moveRowsToTomorrow(view, selected),
     ).open();
@@ -389,7 +389,7 @@ export default class DailyFlowPlugin extends Plugin {
       const source = await this.readViewMarkdown(view);
       const rows = resolveSelections(source, selections, this.settings.groups, true);
       if (!rows.length) {
-        new Notice("Задачи уже изменились");
+        new Notice("The tasks have changed already");
         return;
       }
 
@@ -416,25 +416,25 @@ export default class DailyFlowPlugin extends Plugin {
           this.settings.groups,
         ),
       );
-      new Notice(`Перенесено на ${targetDate.formatShort()}: ${rows.length}`);
+      new Notice(`Moved to ${targetDate.formatShort()}: ${rows.length}`);
     } catch (error) {
       console.error("Daily Flow: move to tomorrow failed", error);
-      new Notice(`Не удалось перенести: ${errorMessage(error)}`);
+      new Notice(`Could not move tasks: ${errorMessage(error)}`);
     }
   }
 
   private async moveTaskUnderCursorToBacklog(view: MarkdownView): Promise<void> {
     if (!this.isSourceMode(view)) {
-      new Notice("Сначала нажми карандаш и поставь курсор на задачу");
+      new Notice("Open the note in editing mode and select a task");
       return;
     }
     const row = this.rowAtCursor(view.editor);
     if (!row?.identity || row.status !== " ") {
-      new Notice("Поставь курсор на незавершённую задачу");
+      new Notice("Select an open task");
       return;
     }
     if (/%%routine:[^%]+%%/.test(row.text)) {
-      new Notice("Рутину можно оставить в этом дне или перенести на завтра");
+      new Notice("A routine can stay in this note or move to tomorrow");
       return;
     }
 
@@ -460,10 +460,10 @@ export default class DailyFlowPlugin extends Plugin {
           this.settings.groups,
         ),
       );
-      new Notice("Задача перенесена в бэклог");
+      new Notice("Task moved to backlog");
     } catch (error) {
       console.error("Daily Flow: move to backlog failed", error);
-      new Notice(`Не удалось перенести: ${errorMessage(error)}`);
+      new Notice(`Could not move the task: ${errorMessage(error)}`);
     }
   }
 
@@ -474,22 +474,22 @@ export default class DailyFlowPlugin extends Plugin {
       const rows = parseCalloutTasks(markdown, this.settings.groups)
         .filter((row) => row.status === " " && row.identity);
       if (!rows.length) {
-        new Notice("Бэклог пуст");
+        new Notice("The backlog is empty");
         return;
       }
 
       new TaskPickerModal(
         this.app,
-        "Что взять в этот день?",
+        "What should be added to this day?",
         rows,
         this.settings.groups,
-        "Взять в ежедневку",
+        "Add to daily note",
         false,
         (selected) => this.takeFromBacklog(view, backlog, selected),
       ).open();
     } catch (error) {
       console.error("Daily Flow: open backlog failed", error);
-      new Notice(`Не удалось открыть бэклог: ${errorMessage(error)}`);
+      new Notice(`Could not open the backlog: ${errorMessage(error)}`);
     }
   }
 
@@ -513,10 +513,10 @@ export default class DailyFlowPlugin extends Plugin {
         backlog,
         (markdown) => removeRows(markdown, selections, this.settings.groups),
       );
-      new Notice(`Взято из бэклога: ${selections.length}`);
+      new Notice(`Added from backlog: ${selections.length}`);
     } catch (error) {
       console.error("Daily Flow: take from backlog failed", error);
-      new Notice(`Не удалось перенести: ${errorMessage(error)}`);
+      new Notice(`Could not move tasks: ${errorMessage(error)}`);
     }
   }
 
@@ -705,7 +705,7 @@ export default class DailyFlowPlugin extends Plugin {
       }
 
       if (!due.length) {
-        if (notify) new Notice("На этот день новых рутин нет");
+        if (notify) new Notice("No new routines are due on this day");
         return;
       }
       const blocks: TaskBlock[] = due.map(({ rule, dueDate, occurrenceId }) => ({
@@ -724,10 +724,10 @@ export default class DailyFlowPlugin extends Plugin {
           (current) => insertBlocks(current, blocks, this.settings.groups),
         );
       }
-      if (notify) new Notice(`Добавлено рутин: ${due.length}`);
+      if (notify) new Notice(`Routines added: ${due.length}`);
     } catch (error) {
       console.error("Daily Flow: routine materialization failed", error);
-      if (notify) new Notice(`Не удалось добавить рутины: ${errorMessage(error)}`);
+      if (notify) new Notice(`Could not add routines: ${errorMessage(error)}`);
     }
   }
 }
