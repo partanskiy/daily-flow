@@ -38,6 +38,7 @@ describe("settings", () => {
     });
 
     expect(settings.weekdayLabelSource).toBe("custom");
-    expect(effectiveWeekdayLabels(settings)[1]).toBe("ПН");
+    expect(settings.weekdayLabels).toEqual(["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"]);
+    expect(effectiveWeekdayLabels(settings)[0]).toBe("ПН");
   });
 });

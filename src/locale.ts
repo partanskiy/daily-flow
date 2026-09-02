@@ -25,9 +25,9 @@ export const localeWeekdayLabels = (locale: string): string[] => {
     weekday: "short",
     timeZone: "UTC",
   });
-  // 1970-01-04 was a Sunday.
+  // 1970-01-05 was a Monday. Labels follow ISO weekday order.
   return Array.from({ length: 7 }, (_, index) => (
-    formatter.format(utcDate(1970, 0, 4 + index)).toLocaleUpperCase(resolved)
+    formatter.format(utcDate(1970, 0, 5 + index)).toLocaleUpperCase(resolved)
   ));
 };
 

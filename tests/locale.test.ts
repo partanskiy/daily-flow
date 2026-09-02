@@ -7,14 +7,14 @@ import {
 } from "../src/locale";
 
 describe("locale-derived calendar labels", () => {
-  it("starts weekday labels with Sunday", () => {
+  it("uses ISO order from Monday through Sunday", () => {
     expect(localeWeekdayLabels("en")).toEqual([
-      "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT",
+      "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN",
     ]);
   });
 
   it("supports Russian and arbitrary runtime locales through Intl", () => {
-    expect(localeWeekdayLabels("ru")[1]).toMatch(/^ПН/);
+    expect(localeWeekdayLabels("ru")[0]).toMatch(/^ПН/);
     expect(localeMonthLabels("de-CH")).toHaveLength(12);
     expect(isSupportedLocale("eo")).toBe(true);
   });

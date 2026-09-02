@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.9.2
+
+- Use ISO weekday numbering everywhere: Monday is `1` and Sunday is `7`.
+- Order locale-derived and custom weekday labels from Monday through Sunday.
+- Convert Sunday `0` only while importing the previously released schedule format; reject it in schema v2.
+
 ## 26.9.1
 
 - Replace separate calendar and after-completion schedules with one event-driven chain model.

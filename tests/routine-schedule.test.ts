@@ -43,7 +43,7 @@ describe("date-set algebra", () => {
       base: {
         type: "any-of",
         sets: [
-          { type: "field", field: "weekday", values: [0, 6] },
+          { type: "field", field: "weekday", values: [6, 7] },
           { type: "field", field: "day-of-month", values: [1] },
         ],
       },
@@ -167,6 +167,35 @@ describe("routine parsing and migration", () => {
 
     expect(parsed.rule?.schedule.version).toBe(2);
     expect(routineScheduleMatchesDate(parsed.rule!.schedule, date("2026-09-03"))).toBe(true);
+  });
+
+  it("converts Sunday zero from the released format to ISO Sunday seven", () => {
+    const parsed = parseRoutineRule({
+      id: "sunday",
+      text: "Sunday routine",
+      group: "Личное",
+      schedule: { type: "calendar", unit: "week", every: 1, from: "2026-08-10", weekdays: [0] },
+    }, GROUPS);
+
+    const dates = parsed.rule?.schedule.dates;
+    expect(dates?.type).toBe("all-of");
+    const weekday = dates?.type === "all-of"
+      ? dates.sets.find((set) => set.type === "field" && set.field === "weekday")
+      : null;
+    expect(weekday).toEqual({ type: "field", field: "weekday", values: [7] });
+    expect(routineScheduleMatchesDate(parsed.rule!.schedule, date("2026-08-16"))).toBe(true);
+  });
+
+  it("rejects Sunday zero in version 2 rules", () => {
+    const parsed = parseRoutineRule({
+      id: "invalid-sunday",
+      text: "Invalid Sunday routine",
+      group: "Личное",
+      schedule: schedule({ type: "field", field: "weekday", values: [0] }),
+    }, GROUPS);
+
+    expect(parsed.rule).toBeNull();
+    expect(parsed.error).toContain("schedule");
   });
 
   it("imports the released completion-relative format", () => {

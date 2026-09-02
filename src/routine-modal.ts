@@ -101,7 +101,7 @@ const defaultSet = (type: RoutineDateSet["type"]): RoutineDateSet => {
   if (type === "all-of" || type === "any-of") {
     return { type, sets: [{ type: "field", field: "weekday", values: [6] }] };
   }
-  return { type: "except", base: { type: "all" }, exclude: { type: "field", field: "weekday", values: [0, 6] } };
+  return { type: "except", base: { type: "all" }, exclude: { type: "field", field: "weekday", values: [6, 7] } };
 };
 
 const addOption = (select: HTMLSelectElement, value: string, label: string): void => {
@@ -133,9 +133,9 @@ export class RoutineManagerModal extends Modal {
 
   private weekdayChoices(): Array<{ value: number; label: string }> {
     const labels = localeWeekdayLabels(this.host.settings.locale);
-    return [1, 2, 3, 4, 5, 6, 0].map((value) => ({
+    return [1, 2, 3, 4, 5, 6, 7].map((value) => ({
       value,
-      label: labels[value] ?? String(value),
+      label: labels[value - 1] ?? String(value),
     }));
   }
 

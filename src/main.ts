@@ -290,7 +290,7 @@ export default class DailyFlowPlugin extends Plugin {
   }
 
   private dailyPath(date: CalendarDate): string {
-    const weekday = effectiveWeekdayLabels(this.settings)[date.weekdayIndex()] ?? date.weekdayLabel();
+    const weekday = effectiveWeekdayLabels(this.settings)[date.weekdayIndex() - 1] ?? date.weekdayLabel();
     const filename = `${date.formatFilename()} ${weekday}.md`;
     return normalizePath(`${this.settings.dailyFolder}/${filename}`);
   }

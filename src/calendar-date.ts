@@ -45,7 +45,8 @@ export class CalendarDate {
   }
 
   weekdayIndex(): number {
-    return this.toUtcDate().getUTCDay();
+    const day = this.toUtcDate().getUTCDay();
+    return day === 0 ? 7 : day;
   }
 
   weekdayLabel(): string {
@@ -108,12 +109,11 @@ export class CalendarDate {
   }
 
   isoWeekYear(): number {
-    return this.addDays(4 - ((this.weekdayIndex() + 6) % 7 + 1)).year;
+    return this.addDays(4 - this.weekdayIndex()).year;
   }
 
   isoWeekNumber(): number {
-    const weekday = (this.weekdayIndex() + 6) % 7 + 1;
-    const thursday = this.addDays(4 - weekday);
+    const thursday = this.addDays(4 - this.weekdayIndex());
     const firstThursday = new CalendarDate(thursday.year, 1, 4);
     return Math.floor(firstThursday.startOfWeek().daysUntil(thursday.startOfWeek()) / 7) + 1;
   }

@@ -105,11 +105,11 @@ export class DailyFlowSettingTab extends PluginSettingTab {
       },
       {
         name: "Custom weekday labels",
-        desc: "Exactly seven comma-separated labels, starting with Sunday. Used only in custom mode.",
+        desc: "Exactly seven comma-separated labels, from Monday through Sunday. Used only in custom mode.",
         control: {
           type: "text",
           key: "weekdayLabels",
-          placeholder: "SUN, MON, TUE, WED, THU, FRI, SAT",
+          placeholder: "MON, TUE, WED, THU, FRI, SAT, SUN",
           validate: (value) => parseList(value).length === 7
             ? undefined
             : "Enter seven labels.",
@@ -231,9 +231,9 @@ export class DailyFlowSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Custom weekday labels")
-      .setDesc("Exactly seven comma-separated labels, starting with sunday.")
+      .setDesc("Exactly seven comma-separated labels, from monday through sunday.")
       .addText((text) => text
-        .setPlaceholder("Sun, mon, tue, wed, thu, fri, sat")
+        .setPlaceholder("Mon, tue, wed, thu, fri, sat, sun")
         .setValue(this.host.settings.weekdayLabels.join(", "))
         .onChange(async (value) => {
           await this.host.updateSettings({ weekdayLabels: parseList(value) });

@@ -21,7 +21,7 @@ export const DEFAULT_SETTINGS: DailyFlowSettings = {
   groups: ["Work", "Personal", "Shopping"],
   locale: "auto",
   weekdayLabelSource: "locale",
-  weekdayLabels: ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"],
+  weekdayLabels: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
 };
 
 const cleanPath = (value: unknown, fallback: string): string => {
@@ -49,7 +49,7 @@ export const sanitizeSettings = (
   input: Partial<DailyFlowSettings> | null | undefined,
 ): DailyFlowSettings => {
   const groups = uniqueLabels(input?.groups);
-  const weekdayLabels = uniqueLabels(input?.weekdayLabels);
+  const inputWeekdayLabels = uniqueLabels(input?.weekdayLabels);
   const locale = typeof input?.locale === "string" && input.locale.trim()
     ? input.locale.trim()
     : DEFAULT_SETTINGS.locale;
@@ -58,6 +58,9 @@ export const sanitizeSettings = (
   const weekdayLabelSource = input?.weekdayLabelSource === "custom" || legacyCustomLabels
     ? "custom"
     : "locale";
+  const weekdayLabels = legacyCustomLabels && inputWeekdayLabels.length === 7
+    ? [...inputWeekdayLabels.slice(1), inputWeekdayLabels[0] as string]
+    : inputWeekdayLabels;
 
   return {
     dailyFolder: cleanPath(input?.dailyFolder, DEFAULT_SETTINGS.dailyFolder),

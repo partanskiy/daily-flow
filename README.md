@@ -39,7 +39,7 @@ The built-in defaults are language-neutral English values:
 | Task groups | `Work`, `Personal`, `Shopping` |
 | Date locale | `auto` |
 | Weekday label source | `Locale` |
-| Custom weekday labels | `SUN`, `MON`, `TUE`, `WED`, `THU`, `FRI`, `SAT` |
+| Custom weekday labels | `MON`, `TUE`, `WED`, `THU`, `FRI`, `SAT`, `SUN` |
 
 All paths, groups, and weekday labels can be changed under **Settings → Daily Flow**. Locale mode uses the runtime locale through `Intl.DateTimeFormat`; `auto` follows the environment, and any supported BCP 47 tag such as `ru`, `de-CH`, or `eo` can be entered explicitly. Custom mode accepts any seven labels, so languages or naming conventions not covered by `Intl` still work without being hardcoded in the plugin.
 
@@ -104,7 +104,7 @@ Date-set expressions:
 | `{"type":"any-of","sets":[...]}` | Union: at least one nested set must match |
 | `{"type":"except","base":...,"exclude":...}` | Dates in `base`, excluding dates in `exclude` |
 
-Supported fields are `weekday` (Sunday `0` through Saturday `6`), `day-of-month`, `month-of-year`, `year`, `day-of-year`, `iso-week`, `iso-week-year`, `week-of-month`, and `quarter`.
+Supported fields are `weekday` (ISO order: Monday `1` through Sunday `7`), `day-of-month`, `month-of-year`, `year`, `day-of-year`, `iso-week`, `iso-week-year`, `week-of-month`, and `quarter`.
 
 ### Examples
 

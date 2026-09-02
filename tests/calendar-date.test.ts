@@ -9,7 +9,7 @@ describe("CalendarDate", () => {
     expect(date?.formatIso()).toBe("2026-08-23");
     expect(date?.formatFilename()).toBe("2026.08.23");
     expect(date?.formatShort()).toBe("23.08");
-    expect(date?.weekdayIndex()).toBe(0);
+    expect(date?.weekdayIndex()).toBe(7);
     expect(date?.monthNumber()).toBe(8);
     expect(date?.dayOfMonth()).toBe(23);
   });
@@ -58,6 +58,11 @@ describe("CalendarDate", () => {
     expect(date?.isoWeekYear()).toBe(2020);
     expect(date?.isoWeekNumber()).toBe(53);
     expect(date?.quarterNumber()).toBe(1);
+  });
+
+  it("numbers weekdays in ISO order from Monday 1 through Sunday 7", () => {
+    expect(CalendarDate.parseIso("2026-08-24")?.weekdayIndex()).toBe(1);
+    expect(CalendarDate.parseIso("2026-08-30")?.weekdayIndex()).toBe(7);
   });
 
   it("compares calendar dates", () => {

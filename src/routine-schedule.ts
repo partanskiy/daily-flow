@@ -65,7 +65,7 @@ const integerList = (
 };
 
 const fieldRange = (field: RoutineDateField, value: number): boolean => {
-  if (field === "weekday") return value >= 0 && value <= 6;
+  if (field === "weekday") return value >= 1 && value <= 7;
   if (field === "day-of-month") return value >= 1 && value <= 31;
   if (field === "month-of-year") return value >= 1 && value <= 12;
   if (field === "year" || field === "iso-week-year") return value >= 1 && value <= 9999;
@@ -198,6 +198,8 @@ const ordinalWeekday = (ordinal: number, weekday: number): RoutineDateSet => ({
   direction: ordinal === -1 ? "from-end" : "from-start",
 });
 
+const fromLegacyWeekday = (weekday: number): number => weekday === 0 ? 7 : weekday;
+
 const legacyMonthlySelectors = (value: Record<string, unknown>): RoutineDateSet | null => {
   const monthDays = value.monthDays === undefined
     ? []
@@ -222,7 +224,7 @@ const legacyMonthlySelectors = (value: Record<string, unknown>): RoutineDateSet 
     const ordinal = typeof item.ordinal === "number" && Number.isInteger(item.ordinal) ? item.ordinal : 0;
     const weekday = typeof item.weekday === "number" && Number.isInteger(item.weekday) ? item.weekday : -1;
     if ((ordinal !== -1 && (ordinal < 1 || ordinal > 5)) || weekday < 0 || weekday > 6) return null;
-    selectors.push(ordinalWeekday(ordinal, weekday));
+    selectors.push(ordinalWeekday(ordinal, fromLegacyWeekday(weekday)));
   }
   return selectors.length ? combine("any-of", selectors) : null;
 };
@@ -253,7 +255,8 @@ const migrateCalendarSchedule = (value: Record<string, unknown>): RoutineSchedul
   };
   if (value.unit === "day") return baseSchedule({ type: "fixed", date: value.from }, cadence, until);
   if (value.unit === "week") {
-    const weekdays = integerList(value.weekdays, (item) => item >= 0 && item <= 6);
+    const weekdays = integerList(value.weekdays, (item) => item >= 0 && item <= 6)
+      ?.map(fromLegacyWeekday);
     if (!weekdays?.length) return null;
     return baseSchedule(
       { type: "fixed", date: value.from },
@@ -451,7 +454,7 @@ const dateSetSummary = (set: RoutineDateSet, locale: string): string => {
   if (set.type === "all") return "any date";
   if (set.type === "dates") return `dates ${set.dates.join(", ")}`;
   if (set.type === "field") {
-    if (set.field === "weekday") return set.values.map((item) => weekdays[item] ?? item).join(", ");
+    if (set.field === "weekday") return set.values.map((item) => weekdays[item - 1] ?? item).join(", ");
     if (set.field === "month-of-year") return set.values.map((item) => months[item - 1] ?? item).join(", ");
     const labels: Record<Exclude<RoutineDateField, "weekday" | "month-of-year">, string> = {
       "day-of-month": "days of month",
